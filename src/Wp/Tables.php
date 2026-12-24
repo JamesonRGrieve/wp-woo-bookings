@@ -53,6 +53,7 @@ final class Tables
                 order_id bigint(20) unsigned NOT NULL,
                 session bigint(20) unsigned NOT NULL,
                 seats int(10) unsigned NOT NULL,
+                reminded tinyint(1) NOT NULL DEFAULT 0,
                 PRIMARY KEY  (item),
                 KEY order_id (order_id),
                 KEY session (session)',
@@ -89,12 +90,18 @@ final class Tables
         return array_values(array_map(Stored::list(...), $rows));
     }
 
-    /** @param literal-string $query */
-    public static function run(string $query, int|string ...$values): void
+    /**
+     * @param literal-string $query
+     *
+     * @return int how many rows it changed
+     */
+    public static function run(string $query, int|string ...$values): int
     {
         $wpdb = self::database();
-        $wpdb->query(Stored::text($wpdb->prepare($query, ...$values)));
+        $changed = $wpdb->query(Stored::text($wpdb->prepare($query, ...$values)));
         self::check();
+
+        return (int) $changed;
     }
 
     /**

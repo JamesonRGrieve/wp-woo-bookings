@@ -154,6 +154,12 @@ final class Ledger
         }) === null;
     }
 
+    /** Whether nobody was reminded yet; true only once, also when two servers ask at the same moment. */
+    public static function remindOnce(int $order, int $session): bool
+    {
+        return Tables::run('UPDATE %i SET reminded = 1 WHERE order_id = %d AND session = %d AND reminded = 0', Tables::name('booking'), $order, $session) > 0;
+    }
+
     /**
      * Who booked a session.
      *
