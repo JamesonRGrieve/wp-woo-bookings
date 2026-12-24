@@ -14,5 +14,6 @@ final class Plugin
         // WordPress lets nobody switch the plugin on without WooCommerce, but it can still be missing after a failed update.
         add_action('woocommerce_loaded', Cart::register(...));
         add_action('woocommerce_loaded', Orders::register(...));
+        add_action('woocommerce_loaded', Calendar::register(...));
     }
 }

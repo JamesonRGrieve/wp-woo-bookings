@@ -28,7 +28,46 @@ final class Ledger
      */
     public static function seats(Session $session, string $owner = ''): Seats
     {
-        return self::count($session, $owner);
+        return self::all([$session], $owner)[$session->id];
+    }
+
+    /**
+     * The same for many sessions at once, with as many queries as for one.
+     *
+     * @param list<Session> $sessions
+     *
+     * @return array<int, Seats> by session
+     *
+     * @phpstan-impure
+     */
+    public static function all(array $sessions, string $owner = ''): array
+    {
+        if ($sessions === []) {
+            return [];
+        }
+        // A course may meet long after it began, and share its room only then.
+        $from = min(array_map(static fn(Session $session): int => $session->start(), $sessions));
+        $until = max(array_map(static fn(Session $session): int => $session->end(), $sessions));
+        $holds = [];
+        $taken = [];
+        foreach (Tables::rows('SELECT session, SUM(seats) AS seats, SUM(CASE WHEN owner = %s THEN seats ELSE 0 END) AS own FROM %i WHERE until > %d AND session IN (SELECT session FROM %i WHERE start_at < %d AND end_at > %d) GROUP BY session', $owner, Tables::name('hold'), time(), Tables::name('meeting'), $until, $from) as $row) {
+            $id = Stored::number($row['session'] ?? 0);
+            $taken[$id] = Stored::number($row['seats'] ?? 0);
+            $holds[$id] = Stored::number($row['own'] ?? 0);
+        }
+        foreach (Tables::rows('SELECT session, SUM(seats) AS seats FROM %i WHERE session IN (SELECT session FROM %i WHERE start_at < %d AND end_at > %d) GROUP BY session', Tables::name('booking'), Tables::name('meeting'), $until, $from) as $row) {
+            $id = Stored::number($row['session'] ?? 0);
+            $taken[$id] = ($taken[$id] ?? 0) + Stored::number($row['seats'] ?? 0);
+        }
+        $others = Timetable::between($from, $until);
+        $rooms = Timetable::rooms();
+        $seats = [];
+        foreach ($sessions as $session) {
+            $own = [$session->id => ($taken[$session->id] ?? 0) - ($holds[$session->id] ?? 0)];
+            $seats[$session->id] = Seats::of($session, $rooms[$session->room]->size ?? 0, $others, $own + $taken);
+        }
+
+        return $seats;
     }
 
     /**
@@ -52,7 +91,7 @@ final class Ledger
             if (self::has($order, $session->id, $seats)) {
                 return null;
             }
-            $left = self::count($session, $owner, $order, true);
+            $left = self::count($session, $owner, $order);
             if ($left->left < $seats) {
                 return $left;
             }
@@ -73,7 +112,7 @@ final class Ledger
             if (self::has($order, $session->id, array_sum($items))) {
                 return null;
             }
-            $left = self::count($session, $owner, $order, true);
+            $left = self::count($session, $owner, $order);
             if ($left->left < array_sum($items)) {
                 return $left;
             }
@@ -153,18 +192,16 @@ final class Ledger
         }
     }
 
-    /** With a lock it reads what is true now, not what was true when an outer transaction began. */
-    private static function count(Session $session, string $owner, int $order = 0, bool $lock = false): Seats
+    /** Only inside a change. The locks make it read what is true now, not what was true when an outer transaction began. */
+    private static function count(Session $session, string $owner, int $order): Seats
     {
-        $holds = 'SELECT seats FROM %i WHERE session = %d AND until > %d AND owner <> %s';
-        $bookings = 'SELECT seats FROM %i WHERE session = %d AND order_id <> %d';
         $others = Timetable::beside($session);
         $taken = [];
         foreach ([$session, ...$others] as $one) {
             $own = $one->id === $session->id;
             $taken[$one->id] = self::sum([
-                ...Tables::rows($lock ? $holds . ' FOR UPDATE' : $holds, Tables::name('hold'), $one->id, time(), $own ? $owner : ''),
-                ...Tables::rows($lock ? $bookings . ' FOR UPDATE' : $bookings, Tables::name('booking'), $one->id, $own ? $order : 0),
+                ...Tables::rows('SELECT seats FROM %i WHERE session = %d AND until > %d AND owner <> %s FOR UPDATE', Tables::name('hold'), $one->id, time(), $own ? $owner : ''),
+                ...Tables::rows('SELECT seats FROM %i WHERE session = %d AND order_id <> %d FOR UPDATE', Tables::name('booking'), $one->id, $own ? $order : 0),
             ]);
         }
 

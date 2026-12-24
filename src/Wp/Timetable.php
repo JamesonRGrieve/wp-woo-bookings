@@ -31,7 +31,28 @@ final class Timetable
     {
         $row = Tables::rows('SELECT * FROM %i WHERE id = %d', Tables::name('room'), $id)[0] ?? null;
 
-        return $row === null ? null : new Room($id, Stored::text($row['name'] ?? ''), Stored::text($row['address'] ?? ''), Stored::number($row['size'] ?? 0), new \DateTimeZone(Stored::text($row['zone'] ?? '') ?: 'UTC'));
+        return $row === null ? null : self::readRoom($row);
+    }
+
+    /** @param array<array-key, mixed> $row */
+    private static function readRoom(array $row): Room
+    {
+        return new Room(Stored::number($row['id'] ?? 0), Stored::text($row['name'] ?? ''), Stored::text($row['address'] ?? ''), Stored::number($row['size'] ?? 0), new \DateTimeZone(Stored::text($row['zone'] ?? '') ?: 'UTC'));
+    }
+
+    /**
+     * @return array<int, Room> by id
+     *
+     * @phpstan-impure
+     */
+    public static function rooms(): array
+    {
+        $rooms = [];
+        foreach (Tables::rows('SELECT * FROM %i ORDER BY name', Tables::name('room')) as $row) {
+            $rooms[Stored::number($row['id'] ?? 0)] = self::readRoom($row);
+        }
+
+        return $rooms;
     }
 
     /** @param non-empty-list<Meeting> $meetings */
@@ -101,6 +122,35 @@ final class Timetable
         $query = 'SELECT s.*, m.start_at, m.end_at FROM %i s JOIN %i m ON m.session = s.id WHERE s.id = %d ORDER BY m.start_at';
 
         return self::read(Tables::rows($lock ? $query . ' FOR UPDATE' : $query, Tables::name('session'), Tables::name('meeting'), $id))[0] ?? null;
+    }
+
+    /**
+     * All that meet between these times, in order.
+     *
+     * @param int $product 0 for every product
+     * @param int $room    0 for every room
+     *
+     * @return list<Session>
+     *
+     * @phpstan-impure
+     */
+    public static function between(int $from, int $until, int $product = 0, int $room = 0): array
+    {
+        return self::read(Tables::rows('SELECT s.*, m.start_at, m.end_at FROM %i s JOIN %i m ON m.session = s.id WHERE s.id IN (SELECT session FROM %i WHERE start_at < %d AND end_at > %d) AND %d IN (0, s.product) AND %d IN (0, s.room) ORDER BY m.start_at, s.id', Tables::name('session'), Tables::name('meeting'), Tables::name('meeting'), $until, $from, $product, $room));
+    }
+
+    /**
+     * The first that begins after this time, full or not.
+     *
+     * @param int $until 0 for no limit
+     *
+     * @phpstan-impure
+     */
+    public static function next(int $product, int $room, int $after, int $until = 0): ?Session
+    {
+        $row = Tables::rows('SELECT s.id, MIN(m.start_at) AS begins FROM %i s JOIN %i m ON m.session = s.id WHERE %d IN (0, s.product) AND %d IN (0, s.room) GROUP BY s.id HAVING begins > %d AND (%d = 0 OR begins < %d) ORDER BY begins LIMIT 1', Tables::name('session'), Tables::name('meeting'), $product, $room, $after, $until, $until)[0] ?? null;
+
+        return $row === null ? null : self::session(Stored::number($row['id'] ?? 0));
     }
 
     /**

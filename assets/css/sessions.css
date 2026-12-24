@@ -1,0 +1,70 @@
+/* The colours of the theme; only the lines of the list are its own. */
+.sessions {
+	--sessions-line: color-mix(in srgb, currentcolor 20%, transparent);
+	max-width: 48rem;
+}
+
+.sessions-head {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem 1rem;
+	align-items: baseline;
+}
+
+.sessions-head h3 {
+	margin: 0;
+}
+
+.sessions-dates {
+	margin: 1rem 0;
+	padding: 0;
+	list-style: none;
+}
+
+.sessions-dates li {
+	border-block-end: 1px solid var(--sessions-line);
+}
+
+.sessions-dates label {
+	display: grid;
+	grid-template-columns: auto 1fr auto;
+	gap: 0 0.75rem;
+	padding: 0.75rem 0;
+	cursor: pointer;
+}
+
+.sessions-dates input {
+	grid-row: 1 / span 3;
+	margin-block-start: 0.35em;
+}
+
+.sessions-dates span {
+	grid-column: 2;
+}
+
+.sessions-dates .sessions-when {
+	font-weight: 600;
+}
+
+.sessions-dates .sessions-price,
+.sessions-dates .sessions-left {
+	grid-column: 3;
+	text-align: end;
+}
+
+.sessions-dates .sessions-price {
+	grid-row: 1;
+}
+
+.sessions-dates .sessions-left {
+	grid-row: 2;
+}
+
+.sessions-full label {
+	cursor: default;
+	opacity: 0.6;
+}
+
+.sessions-order input {
+	width: 5rem;
+}
