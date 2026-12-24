@@ -81,6 +81,12 @@ $course = $product->save();
 Requests::set($course, true);
 echo Timetable::addSession($course, Timetable::addRoom('Studio', 2), [new Meeting(4102822800, 4102833600)]);
 """
+READ = "echo wp_json_encode(Sessions\\Wp\\Orders::seats(wc_get_order(%d)));"
+MOVE = r"""
+use Sessions\Wp\Timetable;
+$lines = wc_get_order(%d)->get_items();
+Sessions\Wp\Orders::move(reset($lines), Timetable::session(%d), Timetable::session(%d), 'Moved.');
+"""
 ORDER = """
 $order = wc_get_order(%d);
 echo wp_json_encode([$order->get_status(), $order->get_date_paid() === null, $order->get_checkout_payment_url()]);
@@ -252,24 +258,18 @@ class Checks:
         self.sessions: dict[str, list[int]] = json.loads(self.wp("eval", SETUP))
         self.forget()
 
-    def wp(self, *args: str) -> str:
-        """Run a wp command."""
-        done = subprocess.run([*shlex.split(os.environ["WP"]), *args], capture_output=True, text=True, check=False)
+    def wp(self, *args: str, second: bool = False) -> str:
+        """Run a wp command, on the first server or on the second one."""
+        command = [*shlex.split(os.environ["WP"]), *args]
+        env = os.environ | ({"CACHE_PORT": self.cache} if second else {})
+        done = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
         if done.returncode:
             sys.exit(f"wp {args[0]}: {done.stderr}")
         return done.stdout.strip()
 
     def forget(self) -> None:
         """Empty the cache of the second server, as WordPress needs it after new settings."""
-        done = subprocess.run(
-            [*shlex.split(os.environ["WP"]), "cache", "flush"],
-            env=os.environ | {"CACHE_PORT": self.cache},
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if done.returncode:
-            sys.exit(f"wp cache flush: {done.stderr}")
+        self.wp("cache", "flush", second=True)
 
     def setting(self, name: str, value: str) -> None:
         """Change a setting, and let both servers know."""
@@ -350,6 +350,16 @@ class Checks:
         self.check(
             "the other server sees what is sold and given back", passed=found == [True, False, True], found=found
         )
+
+    def moved(self) -> None:
+        """Move a booking on one server and change its order on the other, which had read it before."""
+        old, new = (int(self.wp("eval", GOAL % (self.sessions["free"][0], day))) for day in (3, 4))
+        order = int(self.visitors()[0].order(old, 2)["order"])
+        self.wp("eval", READ % order)
+        self.wp("eval", MOVE % (order, old, new), second=True)
+        self.wp("eval", f"wc_get_order({order})->update_status('processing');")
+        found = [self.booked([old]), self.booked([new])]
+        self.check("a booking moved there isn't booked again here", passed=found == [0, 2], found=found)
 
     def moves(self) -> None:
         """Five people have booked and all want to move to a session with two seats."""
@@ -590,6 +600,7 @@ def main() -> int:
     checks.orders("three", 2)
     checks.page()
     checks.servers()
+    checks.moved()
     checks.moves()
     checks.fees()
     checks.parts()
