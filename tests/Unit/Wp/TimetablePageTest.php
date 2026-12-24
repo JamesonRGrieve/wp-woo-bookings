@@ -141,7 +141,10 @@ final class TimetablePageTest extends ShopTestCase
         self::assertInstanceOf(\WC_Order::class, $order);
         $order->payment_complete();
         Ledger::book(987654, $this->class, [102 => 1], '');
-        Tables::run('REPLACE INTO %i (item, number, name, email) VALUES (%d, 0, %s, %s)', Tables::name('attendee'), (int) array_key_first($order->get_items()), 'Bo <i>', 'bo@example.org');
+        $lines = array_keys(Orders::seats($order)[$this->class] ?? []);
+        self::assertCount(1, $lines);
+        self::assertSame([['item' => (string) $lines[0], 'seats' => '2']], Tables::rows('SELECT item, seats FROM %i WHERE order_id = %d', Tables::name('booking'), $order->get_id()));
+        Tables::run('REPLACE INTO %i (item, number, name, email) VALUES (%d, 0, %s, %s)', Tables::name('attendee'), $lines[0], 'Bo <i>', 'bo@example.org');
         $html = self::page(['session' => (string) $this->class]);
 
         self::assertStringContainsString('First aid</h1>', $html);

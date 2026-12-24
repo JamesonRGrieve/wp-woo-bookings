@@ -12,6 +12,7 @@ use Sessions\Wp\Check;
 use Sessions\Wp\History;
 use Sessions\Wp\Ledger;
 use Sessions\Wp\Orders;
+use Sessions\Wp\Prices;
 use Sessions\Wp\PricesPage;
 use Sessions\Wp\Requests;
 use Sessions\Wp\Timetable;
@@ -102,8 +103,9 @@ final class RequestsTest extends ShopTestCase
         self::assertInstanceOf(\WC_Product::class, $product);
         $product->set_regular_price('0');
         $product->save();
+        self::assertSame('0', Prices::usual($this->product));
         $order = $this->order();
-        self::assertSame('on-hold', $order->get_status());
+        self::assertSame(['on-hold', 0.0], [$order->get_status(), (float) $order->get_total()]);
         $this->answer($order, 'yes');
         self::assertSame('processing', self::again($order)->get_status());
     }
