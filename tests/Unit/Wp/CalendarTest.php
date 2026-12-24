@@ -109,6 +109,16 @@ final class CalendarTest extends ShopTestCase
         self::assertStringNotContainsString('<button', $page);
     }
 
+    public function testTheOnlyDateIsChosenAlready(): void
+    {
+        $chosen = "value=\"{$this->class}\" checked>";
+        self::assertStringContainsString($chosen, do_shortcode('[sessions]'));
+        $other = Timetable::addSession($this->product, $this->room, [self::meeting(1)], 2);
+        self::assertStringNotContainsString(' checked', do_shortcode('[sessions]'));
+        Ledger::hold('bob', $other, 2, 900);
+        self::assertStringContainsString($chosen, do_shortcode('[sessions]'), 'the other one is full');
+    }
+
     public function testOnlyOneProductOrRoom(): void
     {
         $studio = Timetable::addRoom('Studio', 4, '1 Main Street');

@@ -150,18 +150,16 @@ final class Calendar
         $prices = Prices::all($all);
         $places = false;
         $lines = '';
-        $open = 0;
+        $open = count(array_filter($all, static fn(Session $session): bool => ($prices[$session->id] ?? []) !== [] && isset($products[$session->product]) && ($seats[$session->id]->left ?? 0) > 0));
         $full = [];
         foreach ($all as $session) {
             $kinds = $prices[$session->id] ?? [];
             if ($kinds !== [] && isset($products[$session->product], $seats[$session->id])) {
                 $places = $places || isset($kinds[0]);
-                if ($seats[$session->id]->left > 0) {
-                    ++$open;
-                } else {
+                if ($seats[$session->id]->left === 0) {
                     $full[$session->id] = Words::at($session, $rooms[$session->room] ?? null) . ($named ? ', ' . $products[$session->product]->get_name() : '');
                 }
-                $lines .= self::line($session, $seats[$session->id], $products[$session->product], $rooms[$session->room] ?? null, $kinds, $named, $usual[$session->product] ?? '');
+                $lines .= self::line($session, $seats[$session->id], $products[$session->product], $rooms[$session->room] ?? null, $kinds, $named, $usual[$session->product] ?? '', $open === 1);
             }
         }
         $secret = $head === '' ? $sessions[0]->secret ?? '' : '';
@@ -195,8 +193,11 @@ final class Calendar
         return '<a rel="nofollow ' . $rel . '" href="' . esc_url(add_query_arg(self::MONTH, $month->format('Y-m'))) . '">' . esc_html((string) wp_date('F', $month->getTimestamp())) . '</a>';
     }
 
-    /** @param non-empty-array<int, Kind> $kinds */
-    private static function line(Session $session, Seats $seats, \WC_Product $product, ?Room $room, array $kinds, bool $named, string $usual): string
+    /**
+     * @param non-empty-array<int, Kind> $kinds
+     * @param bool $alone whether only one date can be booked, which is chosen from the start then
+     */
+    private static function line(Session $session, Seats $seats, \WC_Product $product, ?Room $room, array $kinds, bool $named, string $usual, bool $alone): string
     {
         $left = match (true) {
             $seats->left === 0 => __('Full', 'wp-woo-bookings'),
@@ -221,7 +222,7 @@ final class Calendar
             default => ' class="sessions-with-kinds"',
         };
 
-        return "<li{$class}>" . '<label><input type="radio" required name="' . Cart::SESSION . '" value="' . $session->id . '"' . ($seats->left === 0 ? ' disabled' : '') . ">{$text}</label>" . ($seats->left === 0 ? '' : self::whom($session, $product, $kinds)) . '</li>';
+        return "<li{$class}>" . '<label><input type="radio" required name="' . Cart::SESSION . '" value="' . $session->id . '"' . ($seats->left === 0 ? ' disabled' : ($alone ? ' checked' : '')) . ">{$text}</label>" . ($seats->left === 0 ? '' : self::whom($session, $product, $kinds)) . '</li>';
     }
 
     /**
