@@ -78,13 +78,13 @@ final class TimetablePageTest extends ShopTestCase
         $html = self::page(['room' => (string) $id]);
         self::assertStringContainsString('Edit a room</h1>', $html);
         self::assertStringContainsString('1 Main Street', $html);
-        self::assertMatchesRegularExpression('#<option selected="selected" value="America/Edmonton">#', $html);
+        self::assertStringContainsString('<option selected="selected" value="America/Edmonton"', $html);
 
         $this->send('sessions_room', ['room' => (string) $id, 'name' => 'Hall 2', 'size' => '8', 'zone' => 'UTC+5.5']);
         self::assertSame(['Hall 2', 8, '+05:30'], [Timetable::room($id)?->name, Timetable::room($id)?->size, Timetable::room($id)?->zone->getName()]);
-        self::assertMatchesRegularExpression('#<option selected="selected" value="UTC\+5\.5">#', self::page(['room' => (string) $id]));
+        self::assertStringContainsString('<option selected="selected" value="UTC+5.5"', self::page(['room' => (string) $id]));
         $this->send('sessions_room', ['room' => (string) $id, 'name' => 'Hall 2', 'size' => '8', 'zone' => 'UTC+0']);
-        self::assertMatchesRegularExpression('#<option selected="selected" value="UTC\+0">#', self::page(['room' => (string) $id]));
+        self::assertStringContainsString('<option selected="selected" value="UTC+0"', self::page(['room' => (string) $id]));
     }
 
     public function testARoomThatCannotBe(): void
