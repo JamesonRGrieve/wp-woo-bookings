@@ -62,7 +62,8 @@ final class Attendees
             }
         }
         if ($fields !== '') {
-            echo '<section id="' . self::FORM . '"><h2>' . esc_html__('Who comes?', 'wp-woo-bookings') . '</h2><form method="post">'
+            Calendar::style();
+            echo '<section class="sessions-people" id="' . self::FORM . '">' . Cart::messages() . '<h2>' . esc_html__('Who comes?', 'wp-woo-bookings') . '</h2><form method="post">'
                 . '<input type="hidden" name="order" value="' . $order->get_id() . '"><input type="hidden" name="key" value="' . esc_attr($order->get_order_key()) . '">'
                 . $fields . '<p><button type="submit" class="button wp-element-button">' . esc_html__('Save', 'wp-woo-bookings') . '</button></p></form></section>';
         }
@@ -87,7 +88,8 @@ final class Attendees
             }
         }
         wc_add_notice(__('Thank you, we know who comes.', 'wp-woo-bookings'));
-        wp_safe_redirect($order->get_checkout_order_received_url()) && exit;
+        Cart::remember();
+        wp_safe_redirect($order->get_checkout_order_received_url() . '#' . self::FORM) && exit;
     }
 
     /** Only to the customer, and only while somebody's name is missing. */

@@ -258,7 +258,7 @@ final class TimetablePage
         $days = '';
         foreach ([1, 2, 3, 4, 5, 6, 7] as $day) {
             $name = $wp_locale instanceof \WP_Locale ? $wp_locale->get_weekday($day % 7) : (string) $day;
-            $days .= "<label><input type=\"checkbox\" name=\"days[]\" value=\"{$day}\"> " . esc_html($name) . '</label> ';
+            $days .= "<label style=\"display:inline-block;margin:0 1.5em .5em 0\"><input type=\"checkbox\" name=\"days[]\" value=\"{$day}\"> " . esc_html($name) . '</label> ';
         }
         $rooms = '';
         foreach (Timetable::rooms() as $room) {
@@ -266,7 +266,7 @@ final class TimetablePage
         }
         echo '<h1>' . esc_html__('Plan sessions', 'wp-woo-bookings') . '</h1><p>' . esc_html__('Every date becomes a session of its own, which you can change or remove later. For a single session, leave the last day empty.', 'wp-woo-bookings') . '</p>'
             . self::form('sessions_plan', [], [
-                __('Product', 'wp-woo-bookings') => '<select class="wc-product-search" name="product" required data-action="woocommerce_json_search_products" data-placeholder="' . esc_attr__('Search for a product', 'wp-woo-bookings') . '" style="width:25em"></select>',
+                __('Product', 'wp-woo-bookings') => '<span style="display:block;width:25em;max-width:100%"><select class="wc-product-search" name="product" required data-action="woocommerce_json_search_products" data-placeholder="' . esc_attr__('Search for a product', 'wp-woo-bookings') . '" style="width:100%"></select></span>',
                 __('Room', 'wp-woo-bookings') => "<select name=\"room\">{$rooms}</select>",
                 __('Weekdays', 'wp-woo-bookings') => $days,
                 __('Starts at', 'wp-woo-bookings') => self::input('time', '09:00', 'required', 'time'),
@@ -346,7 +346,7 @@ final class TimetablePage
     {
         $rows = '';
         foreach ($fields as $label => $field) {
-            $rows .= '<tr><th scope="row">' . esc_html($label) . '</th><td>' . (str_contains($field, '<label>') ? $field : '<label><span class="screen-reader-text">' . esc_html($label) . "</span>{$field}</label>") . '</td></tr>';
+            $rows .= '<tr><th scope="row">' . esc_html($label) . '</th><td>' . (str_contains($field, '<label') ? $field : '<label><span class="screen-reader-text">' . esc_html($label) . "</span>{$field}</label>") . '</td></tr>';
         }
         $sent = '';
         foreach ($hidden as $name => $value) {
@@ -366,7 +366,7 @@ final class TimetablePage
         if ($rows === []) {
             return '<p>' . esc_html($empty) . '</p>';
         }
-        $html = '<table class="widefat striped"><thead><tr>';
+        $html = '<div style="overflow-x:auto"><table class="widefat striped"><thead><tr>';
         foreach ($head as $cell) {
             $html .= '<th scope="col">' . esc_html($cell) . '</th>';
         }
@@ -375,6 +375,6 @@ final class TimetablePage
             $html .= '<tr><td>' . implode('</td><td>', $row) . '</td></tr>';
         }
 
-        return $html . '</tbody></table>';
+        return $html . '</tbody></table></div>';
     }
 }

@@ -16,4 +16,10 @@ final readonly class Room
         public int $size,
         public \DateTimeZone $zone,
     ) {}
+
+    /** Its name, and its address when that is known. */
+    public function place(): string
+    {
+        return $this->address === '' ? $this->name : "{$this->name}, {$this->address}";
+    }
 }

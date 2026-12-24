@@ -54,7 +54,7 @@ final class Cart
         return $token;
     }
 
-    /** Puts the session in the cart that a visitor chose, and shows the cart. */
+    /** Puts the session in the cart that a visitor chose, and shows the cart; or the dates again, with the reason why not. */
     public static function take(): void
     {
         $id = Stored::number($_POST[self::SESSION] ?? 0);
@@ -62,8 +62,25 @@ final class Cart
         if ($id === 0 || $cart === null) {
             return;
         }
-        self::add($cart, $id, max(1, Stored::number($_POST[self::SEATS] ?? 1)));
-        wp_safe_redirect(wc_get_cart_url()) && exit;
+        $added = self::add($cart, $id, max(1, Stored::number($_POST[self::SEATS] ?? 1)));
+        self::remember();
+        $back = wp_get_referer();
+        wp_safe_redirect($added || $back === false ? wc_get_cart_url() : $back) && exit;
+    }
+
+    /** WooCommerce forgets what it told a new visitor on the way to the next page, unless there is something in the cart. */
+    public static function remember(): void
+    {
+        $session = self::session();
+        if ($session instanceof \WC_Session_Handler && !$session->has_session()) {
+            $session->set_customer_session_cookie(true);
+        }
+    }
+
+    /** What WooCommerce has to tell, for pages where the theme doesn't show it. It doesn't have this while a page is saved. */
+    public static function messages(): string
+    {
+        return function_exists('wc_print_notices') ? Stored::text(wc_print_notices(true)) : '';
     }
 
     /** Without a session, it would be a seat at no time in no place. */
@@ -193,13 +210,13 @@ final class Cart
         return $session->start() > time();
     }
 
-    private static function add(\WC_Cart $cart, int $id, int $seats): void
+    private static function add(\WC_Cart $cart, int $id, int $seats): bool
     {
         $session = Timetable::session($id);
         if ($session === null || !self::open($session)) {
             wc_add_notice(__('This date can no longer be booked.', 'wp-woo-bookings'), 'error');
 
-            return;
+            return false;
         }
         $before = array_sum(self::lines($cart)[$id] ?? []);
         $left = self::reserve($id, $before + $seats);
@@ -210,11 +227,15 @@ final class Cart
                 /* translators: 1: a number of places, 2: a date and time */
                 : sprintf(_n('There is only %1$d place left on %2$s.', 'There are only %1$d places left on %2$s.', $left, 'wp-woo-bookings'), $left, esc_html(Words::when($session))), 'error');
 
-            return;
+            return false;
         }
         if ($cart->add_to_cart($session->product, $seats, 0, [], [self::SESSION => $id]) === false) {
             self::keep($id, $before); // WooCommerce has said why
+
+            return false;
         }
+
+        return true;
     }
 
     /**

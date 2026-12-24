@@ -35,7 +35,7 @@ final class Words
 
         return [
             ['key' => __('Date', 'wp-woo-bookings'), 'value' => self::at($session, $room)],
-            ...($room === null ? [] : [['key' => __('Place', 'wp-woo-bookings'), 'value' => $room->name]]),
+            ...($room === null ? [] : [['key' => __('Place', 'wp-woo-bookings'), 'value' => $room->place()]]),
         ];
     }
 

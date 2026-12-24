@@ -33,6 +33,7 @@ abstract class ShopTestCase extends TestCase
             Cart::register();
             Orders::register();
             add_filter('wp_redirect', '__return_false');
+            add_filter('woocommerce_set_cookie_enabled', '__return_false');
             update_option('date_format', 'Y-m-d');
             update_option('time_format', 'H:i');
         }

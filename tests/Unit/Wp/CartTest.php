@@ -45,6 +45,32 @@ final class CartTest extends ShopTestCase
         self::assertStringContainsString('2100-01-05 09:00 – 12:00 is full.', self::said());
     }
 
+    public function testANewVisitorIsToldWhyOnThePageOfTheDates(): void
+    {
+        $session = self::session();
+        self::assertInstanceOf(\WC_Session_Handler::class, $session);
+        (new \ReflectionProperty($session, '_has_cookie'))->setValue($session, false);
+        self::assertFalse($session->has_session());
+        $to = [];
+        $follow = static function (mixed $address) use (&$to): string {
+            $to[] = $address;
+
+            return '';
+        };
+        add_filter('wp_redirect', $follow, 5);
+        $_SERVER['HTTP_REFERER'] = home_url('/courses/');
+        self::choose($this->class, 7);
+        $page = Cart::messages();
+        self::choose($this->class, 1);
+        unset($_SERVER['HTTP_REFERER']);
+        remove_filter('wp_redirect', $follow, 5);
+
+        self::assertSame([home_url('/courses/'), wc_get_cart_url()], $to);
+        self::assertTrue($session->has_session(), 'or the reason is lost on the way');
+        self::assertStringContainsString('There are only 6 places left', $page);
+        self::assertSame('', Cart::messages(), 'it is said once');
+    }
+
     public function testWhatHasBegunOrIsGone(): void
     {
         $begun = Timetable::addSession($this->product, $this->room, [new Meeting(9000, 12000), self::meeting()]);

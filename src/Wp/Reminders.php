@@ -107,7 +107,7 @@ final class Reminders
             /* translators: %s: name of a person */
             $text = '<p>' . esc_html($name === '' ? __('Hello,', 'wp-woo-bookings') : sprintf(__('Hello %s,', 'wp-woo-bookings'), $name)) . '</p><p>' . esc_html__('This is what is coming up:', 'wp-woo-bookings') . '</p><ul>'
                 . '<li><strong>' . esc_html($title) . '</strong></li><li>' . esc_html(Words::at($session, $room)) . '</li>'
-                . ($room === null ? '' : '<li>' . esc_html(implode(', ', array_filter([$room->name, $room->address], static fn(string $part): bool => $part !== ''))) . '</li>')
+                . ($room === null ? '' : '<li>' . esc_html($room->place()) . '</li>')
                 . '</ul><p><a href="' . esc_url(self::address($session->id)) . '">' . esc_html__('Add it to your calendar', 'wp-woo-bookings') . '</a></p>';
             $mailer = WC()->mailer();
             if (!$mailer->send((string) $email, $subject, $mailer->wrap_message($subject, $text))) {

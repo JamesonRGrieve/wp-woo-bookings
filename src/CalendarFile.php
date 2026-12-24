@@ -17,7 +17,7 @@ final class CalendarFile
             // The same event again replaces the old one, because its UID stays the same.
             array_push($lines, 'BEGIN:VEVENT', "UID:session-{$session->id}-{$number}@{$host}", 'DTSTAMP:' . self::time($now), 'DTSTART:' . self::time($meeting->start), 'DTEND:' . self::time($meeting->end), 'SUMMARY:' . self::text($title));
             if ($room !== null) {
-                $lines[] = 'LOCATION:' . self::text(implode(', ', array_filter([$room->name, $room->address], static fn(string $part): bool => $part !== '')));
+                $lines[] = 'LOCATION:' . self::text($room->place());
             }
             $lines[] = 'END:VEVENT';
         }

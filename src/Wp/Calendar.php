@@ -81,7 +81,7 @@ final class Calendar
         self::style();
         $next = Timetable::next($product, $room, time());
         if ($next === null) {
-            return '<p class="sessions-none">' . esc_html__('There are no dates at the moment.', 'wp-woo-bookings') . '</p>';
+            return Cart::messages() . '<p class="sessions-none">' . esc_html__('There are no dates at the moment.', 'wp-woo-bookings') . '</p>';
         }
         $month = self::month($next);
         $end = $month->modify('+1 month');
@@ -100,7 +100,7 @@ final class Calendar
         $before = Timetable::next($product, $room, time(), $month->getTimestamp()) !== null;
         $after = Timetable::next($product, $room, $end->getTimestamp() - 1) !== null;
 
-        return '<form class="sessions" method="post" action="' . esc_url(home_url('/')) . '">' . self::head($month, $before, $after)
+        return Cart::messages() . '<form class="sessions" method="post" action="' . esc_url(home_url('/')) . '">' . self::head($month, $before, $after)
             . ($lines === '' ? '<p class="sessions-none">' . esc_html__('There are no dates in this month.', 'wp-woo-bookings') . '</p>' : "<ul class=\"sessions-dates\">{$lines}</ul>")
             . ($open === 0 ? '' : self::button()) . '</form>';
     }
@@ -138,7 +138,7 @@ final class Calendar
         $parts = [
             'when' => esc_html(Words::at($session, $room)),
             'what' => $named ? esc_html($product->get_name()) : '',
-            'where' => $room === null ? '' : esc_html(implode(', ', array_filter([$room->name, $room->address], static fn(string $part): bool => $part !== ''))),
+            'where' => $room === null ? '' : esc_html($room->place()),
             'price' => wp_kses_post($product->get_price_html()),
             'left' => esc_html($left),
         ];
@@ -174,7 +174,7 @@ final class Calendar
         return $products;
     }
 
-    private static function style(): void
+    public static function style(): void
     {
         $plugin = dirname(__DIR__, 2);
         wp_enqueue_style(self::STYLE, plugins_url('assets/css/sessions.css', "{$plugin}/wp-woo-bookings.php"), [], (string) filemtime("{$plugin}/assets/css/sessions.css"));
