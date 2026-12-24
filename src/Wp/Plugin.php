@@ -22,6 +22,7 @@ final class Plugin
         add_action('woocommerce_loaded', Requests::register(...));
         add_action('woocommerce_loaded', Reminders::register(...));
         add_action('woocommerce_loaded', TimetablePage::register(...));
+        add_action('woocommerce_loaded', Waiting::register(...));
         register_deactivation_hook(dirname(__DIR__, 2) . '/wp-woo-bookings.php', Reminders::stop(...));
     }
 }

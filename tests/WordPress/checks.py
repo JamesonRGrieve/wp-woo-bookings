@@ -90,6 +90,10 @@ HIDE = r"""
 Sessions\Wp\Timetable::hide(%d, true);
 echo Sessions\Wp\Calendar::address(Sessions\Wp\Timetable::session(%d));
 """
+OFFER = "do_action('sessions_offer');"
+CODES = """
+SELECT code FROM wp_sessions_waiting WHERE session = %d AND until > 0 ORDER BY id
+"""
 LOFT = """
 echo Sessions\\Wp\\Timetable::addRoom('Loft', 1);
 """
@@ -318,7 +322,7 @@ class Checks:
     def update(self) -> None:
         """Go back to the tables of the version before private sessions, and let the plugin update them."""
         self.wp("db", "query", "ALTER TABLE wp_sessions_session DROP COLUMN secret, DROP COLUMN told")
-        self.wp("db", "query", "DROP TABLE wp_sessions_instructor, wp_sessions_teaches")
+        self.wp("db", "query", "DROP TABLE wp_sessions_instructor, wp_sessions_teaches, wp_sessions_waiting")
         self.wp("option", "update", "sessions_tables_version", "4")
         self.visitors()[0].ask("/")
         columns = self.wp(
@@ -377,6 +381,30 @@ class Checks:
         after = [int(self.wp("eval", ROOM % session)) == loft, self.booked([session])]
         self.check("and stays like that", passed=after == found, found=after)
 
+    def waiting(self) -> None:
+        """Two wait for a full session. Its seats come free, and ten others want them too."""
+        self.wp("option", "update", "sessions_wait_hours", "2")
+        session = int(self.wp("eval", GOAL % (self.sessions["free"][0], 12)))
+        holder, scanner, *people = self.visitors()
+        holder.choose(session, 2)
+        for number, who in enumerate(people[:2]):
+            form = {"sessions_wait": session, "sessions_wait_seats": 1, "sessions_wait_email": f"w{number}@example.org"}
+            who.ask("/", urllib.parse.urlencode(form).encode())
+        self.run_out()
+        together([lambda: self.wp("eval", OFFER)] * 2)
+        codes = self.wp("db", "query", CODES % session, "--skip-column-names").split()
+        self.check("both who wait get an offer", passed=len(codes) == 2, found=codes)
+        together([lambda who=who: who.choose(session, 1) for who in people[2:]])
+        carts = [who.seats() for who in people[2:]]
+        self.check("and nobody else gets their seats", passed=not any(carts), found=carts)
+        for who, code in zip([scanner, *people[:2]], [*codes[:1], *codes], strict=True):
+            who.ask(f"/?sessions_offer={code}")
+        orders = [who.order(session) for who in people[:2]]
+        self.check(
+            "they book them, also when a mail program looked first", passed=self.booked([session]) == 2, found=orders
+        )
+        self.wp("option", "update", "sessions_wait_hours", "")
+
     def requests(self) -> None:
         """Three people want one of two seats that staff confirm first."""
         session = int(self.wp("eval", ASKS))
@@ -424,6 +452,7 @@ def main() -> int:
     checks.update()
     checks.private()
     checks.retime()
+    checks.waiting()
     checks.requests()
     checks.log()
     print(f"{checks.failed} failed")

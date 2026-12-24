@@ -106,6 +106,14 @@ final class Calendar
         return add_query_arg(Cart::SECRET, $session->secret, (string) get_permalink($session->product));
     }
 
+    /** The page where a session can be chosen, whether it is private or not. */
+    public static function date(Session $session): string
+    {
+        return $session->secret === ''
+            ? add_query_arg(self::MONTH, (string) wp_date('Y-m', $session->start()), (string) get_permalink($session->product))
+            : self::address($session);
+    }
+
     private static function page(int $product, int $room): string
     {
         self::style();
@@ -143,11 +151,16 @@ final class Calendar
         $places = false;
         $lines = '';
         $open = 0;
+        $full = [];
         foreach ($all as $session) {
             $kinds = $prices[$session->id] ?? [];
             if ($kinds !== [] && isset($products[$session->product], $seats[$session->id])) {
                 $places = $places || isset($kinds[0]);
-                $open += $seats[$session->id]->left > 0 ? 1 : 0;
+                if ($seats[$session->id]->left > 0) {
+                    ++$open;
+                } else {
+                    $full[$session->id] = Words::at($session, $rooms[$session->room] ?? null) . ($named ? ', ' . $products[$session->product]->get_name() : '');
+                }
                 $lines .= self::line($session, $seats[$session->id], $products[$session->product], $rooms[$session->room] ?? null, $kinds, $named, $usual[$session->product] ?? '');
             }
         }
@@ -156,7 +169,7 @@ final class Calendar
         return Cart::messages() . '<form class="sessions" method="post" action="' . esc_url(home_url('/')) . '">' . $head
             . ($secret === '' ? '' : '<input type="hidden" name="' . Cart::SECRET . '" value="' . esc_attr($secret) . '">')
             . ($lines === '' ? '<p class="sessions-none">' . esc_html($none) . '</p>' : "<ul class=\"sessions-dates\">{$lines}</ul>")
-            . ($open === 0 ? '' : self::button($places)) . '</form>';
+            . ($open === 0 ? '' : self::button($places)) . '</form>' . Waiting::form($full, $secret);
     }
 
     /** The one in the address, or that of the next date, so that nobody has to look for it. */

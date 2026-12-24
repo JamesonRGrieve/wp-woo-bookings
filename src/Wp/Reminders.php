@@ -40,6 +40,7 @@ final class Reminders
     {
         if (function_exists('as_unschedule_all_actions')) {
             as_unschedule_all_actions(self::TASK, [], 'sessions');
+            as_unschedule_all_actions(Waiting::TASK, [], 'sessions');
         }
     }
 

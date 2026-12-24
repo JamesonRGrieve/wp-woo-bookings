@@ -137,7 +137,7 @@ final class TimetablePage
     /** @return array<string, int|string> */
     private static function rules(): array
     {
-        $rules = ['close' => Rules::CLOSE, 'ahead' => Rules::AHEAD, 'move' => Rules::MOVE, 'cancel' => Rules::CANCEL, 'prices' => Rules::PRICES, 'fee' => Rules::FEE, 'fee_hours' => Rules::FEE_HOURS, 'alert' => Rules::ALERT, 'roster' => Rules::ROSTER];
+        $rules = ['close' => Rules::CLOSE, 'ahead' => Rules::AHEAD, 'move' => Rules::MOVE, 'cancel' => Rules::CANCEL, 'prices' => Rules::PRICES, 'fee' => Rules::FEE, 'fee_hours' => Rules::FEE_HOURS, 'alert' => Rules::ALERT, 'roster' => Rules::ROSTER, 'wait' => Rules::WAIT];
         History::watch(0, __('Rules', 'wp-woo-bookings'), static fn(): array => array_map(Rules::get(...), $rules), static function () use ($rules): void {
             foreach ($rules as $field => $rule) {
                 Rules::set($rule, Screen::sent($field));
@@ -265,6 +265,7 @@ final class TimetablePage
                 __('The fee is due from so many hours before (empty for always)', 'wp-woo-bookings') => Screen::input('fee_hours', Rules::get(Rules::FEE_HOURS), 'min="0" class="small-text"', 'number'),
                 __('Cancel until so many hours before (empty for never)', 'wp-woo-bookings') => Screen::input('cancel', Rules::get(Rules::CANCEL), 'min="0" class="small-text"', 'number'),
                 __('Email me when a session is full or has only so many seats left (empty for no email)', 'wp-woo-bookings') => Screen::input('alert', Rules::get(Rules::ALERT), 'min="0" class="small-text"', 'number'),
+                __('Waiting list for full sessions: keep free places so many hours for the next in line (empty for no list)', 'wp-woo-bookings') => Screen::input('wait', Rules::get(Rules::WAIT), 'min="1" class="small-text"', 'number'),
                 __('Email instructors who comes, so many hours before (empty for never)', 'wp-woo-bookings') => Screen::input('roster', Rules::get(Rules::ROSTER), 'min="0" class="small-text"', 'number'),
             ]);
     }
@@ -371,6 +372,7 @@ final class TimetablePage
             . '<p>' . Screen::link(['prices' => $session->product], __('All prices of this product', 'wp-woo-bookings'), '') . '</p>'
             . '<h2>' . esc_html__('Who booked', 'wp-woo-bookings') . '</h2>'
             . Screen::table([__('Name', 'wp-woo-bookings'), __('Email', 'wp-woo-bookings'), __('Seats', 'wp-woo-bookings'), __('Who comes', 'wp-woo-bookings'), __('Order', 'wp-woo-bookings')], $rows, __('Nobody yet.', 'wp-woo-bookings'))
+            . Waiting::list($id)
             . Requests::form($session)
             . Instructors::form($session)
             . Retime::form($session)

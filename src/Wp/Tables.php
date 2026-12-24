@@ -11,7 +11,7 @@ use Sessions\Stored;
 /** The plugin's own tables. Times are seconds since 1970; `clock` is what the clock of the room says when a meeting starts. */
 final class Tables
 {
-    private const VERSION = '7';
+    private const VERSION = '8';
     private const OPTION = 'sessions_tables_version';
 
     /** Also runs after an update, when nothing activates the plugin again. */
@@ -74,6 +74,15 @@ final class Tables
                 roster varchar(32) NOT NULL DEFAULT \'\',
                 PRIMARY KEY  (session, instructor),
                 KEY instructor (instructor)',
+            'waiting' => 'id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+                session bigint(20) unsigned NOT NULL,
+                email varchar(200) NOT NULL,
+                seats int(10) unsigned NOT NULL,
+                code varchar(32) NOT NULL,
+                owner varchar(64) NOT NULL DEFAULT \'\',
+                until bigint(20) unsigned NOT NULL DEFAULT 0,
+                PRIMARY KEY  (id),
+                UNIQUE KEY who (session, email)',
             'kind' => 'id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
                 product bigint(20) unsigned NOT NULL,
                 name varchar(200) NOT NULL,

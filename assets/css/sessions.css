@@ -114,3 +114,11 @@
 .sessions-changes summary {
 	cursor: pointer;
 }
+
+.sessions-wait {
+	margin-block: 1rem;
+}
+
+.sessions-wait summary {
+	cursor: pointer;
+}

@@ -116,6 +116,7 @@ final class Orders
         History::note($from->id, $history);
         History::note($to->id, $history);
         Alerts::look($to->id);
+        Waiting::soon();
 
         /* translators: 1: name of a course and number of places, 2: a date and time, 3: a date and time */
         return sprintf(__('%1$s was moved from %2$s to %3$s.', 'wp-woo-bookings'), $item->get_name() . ' × ' . Ledger::line($item->get_id()), Words::when($from), Words::when($to));
@@ -171,6 +172,7 @@ final class Orders
         }
         if (in_array($to, self::WITHOUT, true)) {
             Ledger::giveBack($order->get_id());
+            Waiting::soon();
         } elseif (self::books($order)) {
             self::book($order);
         }
@@ -196,6 +198,7 @@ final class Orders
     public static function gone(mixed $id): void
     {
         Ledger::giveBack(Stored::number($id));
+        Waiting::soon();
     }
 
     public static function back(mixed $id): void

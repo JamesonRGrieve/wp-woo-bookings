@@ -38,6 +38,13 @@ final class Privacy
             }
             $data[] = ['group_id' => self::NAME, 'group_label' => __('Bookings', 'wp-woo-bookings'), 'item_id' => 'attendee-' . Stored::number($row['item'] ?? 0) . '-' . Stored::number($row['number'] ?? 0), 'data' => $fields];
         }
+        foreach (Tables::rows('SELECT id, session, seats FROM %i WHERE email = %s', Tables::name('waiting'), Stored::text($email)) as $row) {
+            $session = Timetable::session(Stored::number($row['session'] ?? 0));
+            $data[] = ['group_id' => self::NAME, 'group_label' => __('Bookings', 'wp-woo-bookings'), 'item_id' => 'waiting-' . Stored::number($row['id'] ?? 0), 'data' => [
+                ['name' => __('Waiting list', 'wp-woo-bookings'), 'value' => $session === null ? '' : Words::when($session)],
+                ['name' => __('Places', 'wp-woo-bookings'), 'value' => Stored::text($row['seats'] ?? '')],
+            ]];
+        }
         foreach (Instructors::all() as $id => $one) {
             if (strcasecmp($one['email'], Stored::text($email)) === 0) {
                 $data[] = ['group_id' => self::NAME, 'group_label' => __('Bookings', 'wp-woo-bookings'), 'item_id' => "instructor-{$id}", 'data' => [
@@ -54,7 +61,7 @@ final class Privacy
     public static function erase(mixed $email): array
     {
         $email = Stored::text($email);
-        $removed = $email === '' ? 0 : Tables::run('DELETE FROM %i WHERE email = %s', Tables::name('attendee'), $email);
+        $removed = $email === '' ? 0 : Tables::run('DELETE FROM %i WHERE email = %s', Tables::name('attendee'), $email) + Tables::run('DELETE FROM %i WHERE email = %s', Tables::name('waiting'), $email);
 
         return ['items_removed' => $removed, 'items_retained' => 0, 'messages' => [], 'done' => true];
     }

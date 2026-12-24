@@ -23,6 +23,8 @@ pay like for any other product. No seat is sold twice. Free, without a paid tier
   their places, their orders say the new time, and they get an email.
 - **Many sessions at once**: paste them from a spreadsheet or a CSV file, or copy what is planned in one room to another,
   with its limits and prices.
+- **A waiting list** for full sessions: places that come free are kept for the next in line for as many hours as you choose,
+  and they get an email with a link to book them.
 - **Instructors**: choose who teaches each session. You see when somebody has to be in two places at once, and they get the
   list of who comes by email, and again when it changes.
 - **An email to you** when a session has only a few seats left, and when it is full. Seats in a cart don't count.

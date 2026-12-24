@@ -28,6 +28,9 @@ final class Rules
     /** From how many hours before a session its instructors get the list of who comes. Empty for never. */
     public const ROSTER = 'sessions_roster_hours';
 
+    /** For how many hours places that come free are kept for whoever waits. Empty for no waiting list. */
+    public const WAIT = 'sessions_wait_hours';
+
     /** Whether a customer may also move to a date with another price. */
     public const PRICES = 'sessions_move_prices';
 
@@ -35,7 +38,7 @@ final class Rules
     public const FEE = 'sessions_move_fee';
     public const FEE_HOURS = 'sessions_move_fee_hours';
 
-    /** @param self::AHEAD|self::ALERT|self::CANCEL|self::CLOSE|self::FEE|self::FEE_HOURS|self::MOVE|self::PRICES|self::ROSTER $rule */
+    /** @param self::AHEAD|self::ALERT|self::CANCEL|self::CLOSE|self::FEE|self::FEE_HOURS|self::MOVE|self::PRICES|self::ROSTER|self::WAIT $rule */
     public static function set(string $rule, string $number): void
     {
         $given = $rule === self::FEE
@@ -44,7 +47,7 @@ final class Rules
         update_option($rule, $given);
     }
 
-    /** @param self::AHEAD|self::ALERT|self::CANCEL|self::CLOSE|self::FEE|self::FEE_HOURS|self::MOVE|self::PRICES|self::ROSTER $rule */
+    /** @param self::AHEAD|self::ALERT|self::CANCEL|self::CLOSE|self::FEE|self::FEE_HOURS|self::MOVE|self::PRICES|self::ROSTER|self::WAIT $rule */
     public static function get(string $rule): string
     {
         return Stored::text(get_option($rule, ''));

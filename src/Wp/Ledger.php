@@ -124,6 +124,27 @@ final class Ledger
         });
     }
 
+    /**
+     * Seats that are held go to somebody else's cart, besides what they hold already.
+     *
+     * @return bool false when they are no longer held, or part of an order
+     */
+    public static function pass(int $session, string $from, string $to): bool
+    {
+        return self::change($session, static function (Session $session) use ($from, $to): bool {
+            $held = Tables::rows('SELECT owner, seats, until, order_id FROM %i WHERE session = %d AND owner IN (%s, %s) AND until > %d FOR UPDATE', Tables::name('hold'), $session->id, $from, $to, time());
+            $mine = array_filter($held, static fn(array $row): bool => Stored::text($row['owner'] ?? '') === $from);
+            if ($mine === [] || array_filter($held, static fn(array $row): bool => Stored::number($row['order_id'] ?? 0) > 0) !== []) {
+                return false;
+            }
+            $until = max(array_map(static fn(array $row): int => Stored::number($row['until'] ?? 0), $held));
+            Tables::run('DELETE FROM %i WHERE owner = %s AND session = %d', Tables::name('hold'), $from, $session->id);
+            Tables::run('REPLACE INTO %i (owner, session, seats, until, order_id) VALUES (%s, %d, %d, %d, 0)', Tables::name('hold'), $to, $session->id, self::sum($held), $until);
+
+            return true;
+        });
+    }
+
     /** Out of a cart. Seats that an order waits for stay until that is paid, cancelled or too late. */
     public static function release(string $owner, int $session): void
     {
@@ -145,7 +166,7 @@ final class Ledger
             if ($rows !== []) {
                 return self::count($session, '', 0);
             }
-            foreach (['hold', 'meeting', 'price', 'teaches'] as $table) {
+            foreach (['hold', 'meeting', 'price', 'teaches', 'waiting'] as $table) {
                 Tables::run('DELETE FROM %i WHERE session = %d', Tables::name($table), $session->id);
             }
             Tables::run('DELETE FROM %i WHERE id = %d', Tables::name('session'), $session->id);
