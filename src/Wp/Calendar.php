@@ -33,6 +33,7 @@ final class Calendar
         add_filter('woocommerce_product_supports', self::supports(...), 10, 3);
         add_filter('woocommerce_product_add_to_cart_url', self::link(...), 10, 2);
         add_filter('woocommerce_product_add_to_cart_text', self::word(...), 10, 2);
+        add_filter('woocommerce_get_price_html', self::lowest(...), 10, 2);
     }
 
     /** `[sessions]` has every date, `[sessions product=12 room=3]` only those. */
@@ -70,6 +71,14 @@ final class Calendar
     public static function word(mixed $text, mixed $product): string
     {
         return self::own($product) ? __('Choose a date', 'wp-woo-bookings') : Stored::text($text);
+    }
+
+    /** Where the product stands without a date: what the cheapest kind costs. The shop owner's own list keeps the price they typed. */
+    public static function lowest(mixed $html, mixed $product): string
+    {
+        $kinds = $product instanceof \WC_Product && !is_admin() ? Prices::kinds($product->get_id()) : [];
+
+        return $kinds === [] || !$product instanceof \WC_Product ? Stored::text($html) : self::price($product, $kinds);
     }
 
     private static function own(mixed $product): bool

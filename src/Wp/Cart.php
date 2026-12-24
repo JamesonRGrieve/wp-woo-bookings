@@ -171,11 +171,17 @@ final class Cart
         foreach ($cart instanceof \WC_Cart ? array_map(Stored::list(...), $cart->get_cart()) : [] as $line) {
             $session = Timetable::session(self::of($line));
             $price = $session === null ? null : Prices::of($session)[self::kind($line)]->price ?? null;
-            $product = $line['data'] ?? null;
-            // Not when it is the same, so that a discount by another plugin isn't counted twice.
-            if ($price !== null && $product instanceof \WC_Product && $price !== Prices::plain($product->get_price())) {
-                $product->set_price($price);
+            if ($price !== null) {
+                self::charge($line['data'] ?? null, $price);
             }
+        }
+    }
+
+    /** Not when it is the same, so that a discount by another plugin isn't counted twice. */
+    private static function charge(mixed $product, string $price): void
+    {
+        if ($product instanceof \WC_Product && $price !== Prices::plain($product->get_price())) {
+            $product->set_price($price);
         }
     }
 

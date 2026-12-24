@@ -47,7 +47,7 @@ final class PricesPage
         $head = [__('For', 'wp-woo-bookings'), __('Price', 'wp-woo-bookings'), ...array_values(array_map(static fn(Room $room): string => $room->name, $rooms))];
         /* translators: %s: name of a product */
         echo '<h1>' . esc_html(sprintf(__('Prices of %s', 'wp-woo-bookings'), $product->get_name())) . '</h1><p>'
-            . esc_html__('Fill in the last row to add a kind of person, such as Child; empty a name to remove it. As soon as there is one, only those can be booked. A room without a price of its own has the usual one, and a - means that this kind cannot come there. A single session can have other prices on its own page.', 'wp-woo-bookings') . '</p>'
+            . esc_html__('Fill in the last row to add a kind of person, such as Child; empty a name to remove it. As soon as there is one, only those can be booked. Leave a room empty for the usual price, or type - when this kind cannot come there. A single session can have other prices on its own page.', 'wp-woo-bookings') . '</p>'
             . Screen::form(self::ACTION, ['product' => $id], [], body: Screen::table($head, $rows, ''));
     }
 
@@ -75,7 +75,7 @@ final class PricesPage
     public static function sent(mixed $fields): ?array
     {
         $prices = [];
-        foreach (Stored::list($fields) as $kind => $text) {
+        foreach (array_map(Stored::text(...), Stored::list($fields)) as $kind => $text) {
             $price = Prices::amount(sanitize_text_field(Stored::text(wp_unslash($text))));
             if ($price === null) {
                 return null;
@@ -96,11 +96,18 @@ final class PricesPage
         $new = [$names[self::NEW] ?? '', self::sent([$prices[self::NEW] ?? ''])[0] ?? ''];
         unset($prices[self::NEW]);
         $prices = self::sent($prices);
-        $rooms = array_map(self::sent(...), Stored::list($_POST['room'] ?? null));
+        $rooms = [];
+        foreach (array_map(Stored::list(...), Stored::list($_POST['room'] ?? null)) as $room => $fields) {
+            $own = self::sent($fields);
+            if ($own === null) {
+                return $back + ['result' => 'wrong'];
+            }
+            $rooms[(int) $room] = $own;
+        }
         $kinds = Prices::kinds($id);
         $stay = array_filter($kinds, static fn(Kind $kind): bool => ($names[$kind->id] ?? '') !== '');
         $wrong = array_filter($stay, static fn(Kind $kind): bool => in_array($prices[$kind->id] ?? '', ['', Prices::NOT], true));
-        if (!wc_get_product($id) instanceof \WC_Product || $prices === null || in_array(null, $rooms, true) || $wrong !== [] || ($new[0] === '') !== ($new[1] === '') || $new[1] === Prices::NOT) {
+        if (!wc_get_product($id) instanceof \WC_Product || $prices === null || $wrong !== [] || ($new[0] === '') !== ($new[1] === '') || $new[1] === Prices::NOT) {
             return $back + ['result' => 'wrong'];
         }
         foreach ($kinds as $kind) {
@@ -111,8 +118,8 @@ final class PricesPage
             }
         }
         foreach ($rooms as $room => $own) {
-            foreach (array_intersect_key($own ?? [], $stay ?: [0 => true]) as $kind => $price) {
-                Prices::set($id, (int) $room, 0, $kind, $price);
+            foreach (array_intersect_key($own, $stay ?: [0 => true]) as $kind => $price) {
+                Prices::set($id, $room, 0, $kind, $price);
             }
         }
         if ($new[0] !== '') {
@@ -124,7 +131,7 @@ final class PricesPage
 
     private static function name(string $kind, string $name): string
     {
-        return Screen::input("name[{$kind}]", $name, 'maxlength="200" aria-label="' . esc_attr__('For', 'wp-woo-bookings') . '"');
+        return Screen::input("name[{$kind}]", $name, 'maxlength="200" size="12" aria-label="' . esc_attr__('For', 'wp-woo-bookings') . '"');
     }
 
     private static function price(string $field, string $price, string $label): string

@@ -109,6 +109,11 @@ final class PricesTest extends ShopTestCase
         self::assertStringContainsString("name=\"sessions_kinds[{$this->class}][{$child}]\"", $page);
         self::assertStringNotContainsString('name="sessions_seats"', $page);
 
+        $product = wc_get_product($this->product);
+        self::assertInstanceOf(\WC_Product::class, $product);
+        self::assertStringContainsString('8.00', Calendar::lowest('10.00', $product));
+        self::assertSame('10.00', Calendar::lowest('10.00', wc_get_product(self::product('Mug'))));
+
         Prices::set($this->product, 0, $this->class, $adult, Prices::NOT);
         Prices::set($this->product, 0, $this->class, $child, Prices::NOT);
         self::assertStringNotContainsString('type="radio"', Calendar::show([]), 'nobody can come');
