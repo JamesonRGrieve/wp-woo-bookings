@@ -97,8 +97,8 @@ final class Changes
 
     private static function move(\WC_Order $order, \WC_Order_Item_Product $item, Session $from, int $to): void
     {
-        $session = Timetable::session($to);
-        if ($session === null || $session->product !== $from->product || $session->id === $from->id || $session->start() <= time() || !self::moved($item->get_id(), $to)) {
+        $session = self::others($order, $item->get_id(), $from)[$to] ?? null;
+        if ($session === null || !self::moved($item->get_id(), $to)) {
             wc_add_notice(__('There are not enough places left on that date, so nothing was changed. Please choose another one.', 'wp-woo-bookings'), 'error');
 
             return;
@@ -169,7 +169,7 @@ final class Changes
     private static function form(\WC_Order $order, int $item, Session $session): string
     {
         $head = '<form method="post"><input type="hidden" name="order" value="' . $order->get_id() . '"><input type="hidden" name="key" value="' . esc_attr($order->get_order_key()) . '"><input type="hidden" name="' . self::LINE . "\" value=\"{$item}\">";
-        $dates = self::may(self::MOVE, $session) ? self::dates($session, Ledger::line($item)) : '';
+        $dates = self::may(self::MOVE, $session) ? self::dates(self::others($order, $item, $session)) : '';
         $html = $dates === '' ? '' : $head . '<p><label>' . esc_html__('Another date', 'wp-woo-bookings') . ' <select name="' . self::TO . "\" required><option value=\"\"></option>{$dates}</select></label> " . self::button(__('Move', 'wp-woo-bookings')) . '</p></form>';
         // Two steps, so that nobody cancels by accident.
         $html .= self::may(self::CANCEL, $session) ? '<details><summary>' . esc_html__('Cancel this booking', 'wp-woo-bookings') . "</summary>{$head}<p>" . esc_html__('Your places go to somebody else. We will contact you about a refund if one is due.', 'wp-woo-bookings') . '</p><p>' . self::button(__('Yes, cancel it', 'wp-woo-bookings')) . '</p></form></details>' : '';
@@ -178,18 +178,33 @@ final class Changes
         return $html === '' ? '' : '<h2>' . esc_html(sprintf(__('Change your booking of %s', 'wp-woo-bookings'), Words::when($session))) . "</h2>{$html}";
     }
 
-    /** The other dates of the same product with enough places. */
-    private static function dates(Session $session, int $seats): string
+    /** @return array<int, Session> the other dates of the same product with enough places, for the same price, by id */
+    private static function others(\WC_Order $order, int $item, Session $session): array
     {
         $others = array_values(array_filter(Timetable::between(time(), time() + self::AHEAD, $session->product), static fn(Session $other): bool => $other->id !== $session->id && $other->start() > time()));
         $left = Ledger::all($others);
+        $seats = Ledger::line($item);
+        $kind = Orders::kind($order, $item);
+        $price = Prices::of($session)[$kind]->price ?? null;
+        $prices = Prices::all($others);
+        $dates = [];
+        foreach ($others as $other) {
+            if ($price !== null && ($left[$other->id]->left ?? 0) >= $seats && ($prices[$other->id][$kind]->price ?? null) === $price) {
+                $dates[$other->id] = $other;
+            }
+        }
+
+        return $dates;
+    }
+
+    /** @param array<int, Session> $sessions */
+    private static function dates(array $sessions): string
+    {
         $rooms = Timetable::rooms();
         $html = '';
-        foreach ($others as $other) {
-            if (($left[$other->id]->left ?? 0) >= $seats) {
-                $room = $rooms[$other->room] ?? null;
-                $html .= "<option value=\"{$other->id}\">" . esc_html(Words::at($other, $room) . ($room === null ? '' : ", {$room->name}")) . '</option>';
-            }
+        foreach ($sessions as $session) {
+            $room = $rooms[$session->room] ?? null;
+            $html .= "<option value=\"{$session->id}\">" . esc_html(Words::at($session, $room) . ($room === null ? '' : ", {$room->name}")) . '</option>';
         }
 
         return $html;

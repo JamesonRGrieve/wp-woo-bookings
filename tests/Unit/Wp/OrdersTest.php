@@ -33,7 +33,7 @@ final class OrdersTest extends ShopTestCase
 
     public function testTheShopOwnerDoesNotSeeTheNumber(): void
     {
-        self::assertSame(['_qty', '_sessions_session'], apply_filters('woocommerce_hidden_order_itemmeta', ['_qty']));
+        self::assertSame(['_qty', '_sessions_session', '_sessions_kind'], apply_filters('woocommerce_hidden_order_itemmeta', ['_qty']));
     }
 
     public function testOtherProductsAreLeftAlone(): void

@@ -7,17 +7,19 @@ declare(strict_types=1);
 namespace Sessions\Tests\Unit\Wp;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use Sessions\Kind;
 use Sessions\Room;
 use Sessions\Session;
 use Sessions\Wp\Changes;
 use Sessions\Wp\Ledger;
+use Sessions\Wp\Prices;
 use Sessions\Wp\Tables;
 use Sessions\Wp\Timetable;
 use Sessions\Wp\TimetablePage;
 
 final class TimetablePageTest extends ShopTestCase
 {
-    private const ACTIONS = ['sessions_room', 'sessions_plan', 'sessions_change', 'sessions_remove', 'sessions_rules'];
+    private const ACTIONS = ['sessions_room', 'sessions_plan', 'sessions_change', 'sessions_remove', 'sessions_rules', 'sessions_prices'];
 
     private string $target = '';
 
@@ -58,7 +60,8 @@ final class TimetablePageTest extends ShopTestCase
         Ledger::book(11, $this->class, [101 => 2], '');
         $html = self::page(['month' => '2100-01']);
         self::assertStringContainsString('January 2100', $html);
-        self::assertStringContainsString("session={$this->class}\">2100-01-05 09:00 – 12:00</a></td><td>First aid</td><td>Hall</td><td>2</td><td>4</td>", $html);
+        self::assertStringContainsString("session={$this->class}\">2100-01-05 09:00 – 12:00</a></td>", $html);
+        self::assertStringContainsString("prices={$this->product}\">First aid</a></td><td>Hall</td><td>2</td><td>4</td>", $html);
         self::assertStringContainsString('month=2100-02', $html);
         self::assertStringContainsString('month=2099-12', $html);
         self::assertStringContainsString('<td>10</td>', $html);
@@ -175,6 +178,75 @@ final class TimetablePageTest extends ShopTestCase
         self::assertSame(['', ''], [Changes::hours(Changes::MOVE), Changes::hours(Changes::CANCEL)]);
     }
 
+    public function testThePricesOfAProduct(): void
+    {
+        $product = (string) $this->product;
+        $html = self::page(['prices' => $product]);
+        self::assertStringContainsString('Prices of First aid', $html);
+        self::assertStringContainsString('<td>Everybody</td><td>10</td>', $html);
+
+        $this->send('sessions_prices', ['product' => $product, 'room' => [$this->room => ['0' => '12.50']], 'name' => ['new' => ''], 'price' => ['new' => '']]);
+        self::assertStringEndsWith("prices={$product}&result=saved", $this->target);
+        self::assertSame([0 => '12.5'], Prices::given($this->product, $this->room, 0));
+
+        $this->send('sessions_prices', ['product' => $product, 'name' => ['new' => 'Adult'], 'price' => ['new' => '20']]);
+        $this->send('sessions_prices', ['product' => $product, 'name' => [$this->kind('Adult') => 'Adult', 'new' => 'Child'], 'price' => [$this->kind('Adult') => '22', 'new' => '8']]);
+        $adult = $this->kind('Adult');
+        $child = $this->kind('Child');
+        self::assertSame(['22', '8'], array_values(array_map(static fn(Kind $kind): string => $kind->price, Prices::kinds($this->product))));
+
+        $names = [$adult => 'Grown-up', $child => 'Child'];
+        $this->send('sessions_prices', ['product' => $product, 'name' => $names, 'price' => [$adult => '22', $child => '8'], 'room' => [$this->room => [$adult => '25', $child => '-']]]);
+        $html = self::page(['prices' => $product]);
+        self::assertStringContainsString("name=\"name[{$adult}]\" value=\"Grown-up\"", $html);
+        self::assertStringContainsString("name=\"room[{$this->room}][{$child}]\" value=\"-\"", $html);
+        self::assertStringNotContainsString('Everybody', $html);
+
+        $this->send('sessions_prices', ['product' => $product, 'name' => [$adult => 'Grown-up', $child => ''], 'price' => [$adult => '22', $child => '8']]);
+        self::assertSame([$adult], array_keys(Prices::kinds($this->product)));
+        self::assertSame([$adult => '25'], array_filter(Prices::given($this->product, $this->room, 0), static fn(string $price): bool => $price === '25'));
+        self::assertArrayNotHasKey($child, Prices::given($this->product, $this->room, 0));
+    }
+
+    public function testPricesThatCannotBe(): void
+    {
+        $adult = Prices::addKind($this->product, 'Adult', '20');
+        $names = [$adult => 'Adult'];
+        foreach ([
+            ['product' => '987654', 'name' => $names, 'price' => [$adult => '1']],
+            ['name' => $names, 'price' => [$adult => '-5']],
+            ['name' => $names, 'price' => [$adult => '']],
+            ['name' => $names, 'price' => [$adult => '-']],
+            ['name' => $names, 'price' => [$adult => '1'], 'room' => [$this->room => [$adult => 'free']]],
+            ['name' => $names + ['new' => 'Child'], 'price' => [$adult => '1', 'new' => 'free']],
+            ['name' => $names, 'price' => [$adult => '1', 'new' => '5']],
+            ['name' => $names + ['new' => 'Child'], 'price' => [$adult => '1', 'new' => '-']],
+        ] as $fields) {
+            $this->send('sessions_prices', $fields + ['product' => (string) $this->product]);
+            self::assertStringEndsWith('result=wrong', $this->target);
+        }
+        self::assertSame('20', Prices::kinds($this->product)[$adult]->price ?? '');
+        self::assertStringContainsString('This product is gone', self::page(['prices' => '987654']));
+    }
+
+    public function testThePriceOfOneSession(): void
+    {
+        self::assertStringContainsString('name="price[0]" value=""', self::page(['session' => (string) $this->class]));
+        $this->send('sessions_change', ['session' => (string) $this->class, 'most' => '6', 'price' => ['0' => '15']]);
+        self::assertSame([0 => '15'], Prices::given($this->product, 0, $this->class));
+        self::assertStringContainsString('name="price[0]" value="15"', self::page(['session' => (string) $this->class]));
+
+        foreach ([['session' => (string) $this->class, 'most' => '1', 'price' => ['0' => 'free']], ['session' => '987654']] as $fields) {
+            $this->send('sessions_change', $fields);
+            self::assertStringEndsWith('result=wrong', $this->target);
+        }
+        self::assertSame(6, Timetable::session($this->class)?->most, 'nothing was saved');
+
+        $child = Prices::addKind($this->product, 'Child', '8');
+        self::assertStringContainsString('Price for Child (empty for the usual one, - if they cannot come)', self::page(['session' => (string) $this->class]));
+        self::assertStringContainsString("name=\"price[{$child}]\"", self::page(['session' => (string) $this->class]));
+    }
+
     public function testItSaysHowItWent(): void
     {
         foreach (['saved' => 'Saved.', 'removed' => 'Removed.', 'refused' => 'open the page again'] as $result => $text) {
@@ -200,6 +272,11 @@ final class TimetablePageTest extends ShopTestCase
         self::assertNotNull(Timetable::session($this->class));
     }
 
+    private function kind(string $name): int
+    {
+        return (int) array_key_first(array_filter(Prices::kinds($this->product), static fn(Kind $kind): bool => $kind->name === $name));
+    }
+
     /** @param array<string, string> $query */
     private static function page(array $query = []): string
     {
@@ -210,7 +287,7 @@ final class TimetablePageTest extends ShopTestCase
         return (string) ob_get_clean();
     }
 
-    /** @param array<string, string|list<string>> $fields */
+    /** @param array<string, string|array<array-key, string|array<array-key, string>>> $fields */
     private function send(string $action, array $fields, ?string $nonce = null): void
     {
         $_POST = $fields + ['_wpnonce' => $nonce ?? wp_create_nonce($action)];

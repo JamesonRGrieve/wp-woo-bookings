@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace Sessions\Wp;
 
+use Sessions\Kind;
 use Sessions\Room;
 use Sessions\Seats;
 use Sessions\Session;
@@ -89,12 +90,16 @@ final class Calendar
         $products = self::products($all);
         $seats = Ledger::all($all, Cart::token());
         $rooms = Timetable::rooms();
+        $prices = Prices::all($all);
+        $places = false;
         $lines = '';
         $open = 0;
         foreach ($all as $session) {
-            if (isset($products[$session->product], $seats[$session->id])) {
+            $kinds = $prices[$session->id] ?? [];
+            if ($kinds !== [] && isset($products[$session->product], $seats[$session->id])) {
+                $places = $places || isset($kinds[0]);
                 $open += $seats[$session->id]->left > 0 ? 1 : 0;
-                $lines .= self::line($session, $seats[$session->id], $products[$session->product], $rooms[$session->room] ?? null, $product === 0);
+                $lines .= self::line($session, $seats[$session->id], $products[$session->product], $rooms[$session->room] ?? null, $kinds, $product === 0);
             }
         }
         $before = Timetable::next($product, $room, time(), $month->getTimestamp()) !== null;
@@ -102,7 +107,7 @@ final class Calendar
 
         return Cart::messages() . '<form class="sessions" method="post" action="' . esc_url(home_url('/')) . '">' . self::head($month, $before, $after)
             . ($lines === '' ? '<p class="sessions-none">' . esc_html__('There are no dates in this month.', 'wp-woo-bookings') . '</p>' : "<ul class=\"sessions-dates\">{$lines}</ul>")
-            . ($open === 0 ? '' : self::button()) . '</form>';
+            . ($open === 0 ? '' : self::button($places)) . '</form>';
     }
 
     /** The one in the address, or that of the next date, so that nobody has to look for it. */
@@ -128,7 +133,8 @@ final class Calendar
         return '<a rel="nofollow ' . $rel . '" href="' . esc_url(add_query_arg(self::MONTH, $month->format('Y-m'))) . '">' . esc_html((string) wp_date('F', $month->getTimestamp())) . '</a>';
     }
 
-    private static function line(Session $session, Seats $seats, \WC_Product $product, ?Room $room, bool $named): string
+    /** @param non-empty-array<int, Kind> $kinds */
+    private static function line(Session $session, Seats $seats, \WC_Product $product, ?Room $room, array $kinds, bool $named): string
     {
         $left = match (true) {
             $seats->left === 0 => __('Full', 'wp-woo-bookings'),
@@ -139,7 +145,7 @@ final class Calendar
             'when' => esc_html(Words::at($session, $room)),
             'what' => $named ? esc_html($product->get_name()) : '',
             'where' => $room === null ? '' : esc_html($room->place()),
-            'price' => wp_kses_post($product->get_price_html()),
+            'price' => wp_kses_post(self::price($product, $kinds)),
             'left' => esc_html($left),
         ];
         $text = '';
@@ -147,12 +153,57 @@ final class Calendar
             $text .= " <span class=\"sessions-{$class}\">{$part}</span>";
         }
 
-        return '<li' . ($seats->left === 0 ? ' class="sessions-full"' : '') . '><label><input type="radio" required name="' . Cart::SESSION . '" value="' . $session->id . '"' . ($seats->left === 0 ? ' disabled' : '') . ">{$text}</label></li>";
+        $class = match (true) {
+            $seats->left === 0 => ' class="sessions-full"',
+            isset($kinds[0]) => '',
+            default => ' class="sessions-with-kinds"',
+        };
+
+        return "<li{$class}>" . '<label><input type="radio" required name="' . Cart::SESSION . '" value="' . $session->id . '"' . ($seats->left === 0 ? ' disabled' : '') . ">{$text}</label>" . ($seats->left === 0 ? '' : self::whom($session, $product, $kinds)) . '</li>';
     }
 
-    private static function button(): string
+    /**
+     * WooCommerce's own words when it is the product's own price, with what it was before a sale.
+     *
+     * @param non-empty-array<int, Kind> $kinds
+     */
+    private static function price(\WC_Product $product, array $kinds): string
     {
-        return '<p class="sessions-order"><label>' . esc_html__('Places', 'wp-woo-bookings') . ' <input type="number" name="' . Cart::SEATS . '" value="1" min="1" required></label> '
+        $prices = array_map(static fn(Kind $kind): float => (float) $kind->price, $kinds);
+        if (isset($kinds[0]) && $kinds[0]->price === Prices::plain($product->get_price())) {
+            return $product->get_price_html();
+        }
+        $least = self::money($product, (string) min($prices));
+
+        /* translators: %s: the lowest price */
+        return min($prices) === max($prices) ? $least : sprintf(__('from %s', 'wp-woo-bookings'), $least);
+    }
+
+    /** With or without tax, as the shop shows its prices. */
+    private static function money(\WC_Product $product, string $price): string
+    {
+        return wc_price((float) wc_get_price_to_display($product, ['price' => $price]));
+    }
+
+    /**
+     * How many of each kind. The style shows it only for the date that was chosen.
+     *
+     * @param array<int, Kind> $kinds
+     */
+    private static function whom(Session $session, \WC_Product $product, array $kinds): string
+    {
+        $html = '';
+        foreach (isset($kinds[0]) ? [] : $kinds as $kind) {
+            $html .= '<label><input type="number" name="' . Cart::KINDS . "[{$session->id}][{$kind->id}]\" value=\"0\" min=\"0\"> " . esc_html($kind->name) . ' ' . wp_kses_post(self::money($product, $kind->price)) . '</label> ';
+        }
+
+        return $html === '' ? '' : "<div class=\"sessions-kinds\">{$html}</div>";
+    }
+
+    /** @param bool $places whether a date is shown that doesn't ask for each kind */
+    private static function button(bool $places): string
+    {
+        return '<p class="sessions-order">' . ($places ? '<label>' . esc_html__('Places', 'wp-woo-bookings') . ' <input type="number" name="' . Cart::SEATS . '" value="1" min="1" required></label> ' : '')
             . '<button type="submit" class="button wp-element-button">' . esc_html__('Add to cart', 'wp-woo-bookings') . '</button></p>';
     }
 

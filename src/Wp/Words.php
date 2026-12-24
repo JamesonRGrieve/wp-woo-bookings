@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace Sessions\Wp;
 
+use Sessions\Kind;
 use Sessions\Meeting;
 use Sessions\Room;
 use Sessions\Session;
@@ -37,6 +38,12 @@ final class Words
             ['key' => __('Date', 'wp-woo-bookings'), 'value' => self::at($session, $room)],
             ...($room === null ? [] : [['key' => __('Place', 'wp-woo-bookings'), 'value' => $room->place()]]),
         ];
+    }
+
+    /** @return list<array{key: string, value: string}> who a line is for, when that makes a difference */
+    public static function whom(?Kind $kind): array
+    {
+        return $kind === null || $kind->name === '' ? [] : [['key' => __('For', 'wp-woo-bookings'), 'value' => $kind->name]];
     }
 
     /** With the name of the clock only when it isn't that of the site. */

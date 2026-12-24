@@ -16,6 +16,10 @@ final class Cart
     public const SESSION = 'sessions_session';
     public const SEATS = 'sessions_seats';
 
+    /** In the form the seats of each kind, by session; in the line of the cart the kind it is for. */
+    public const KINDS = 'sessions_kinds';
+    public const KIND = 'sessions_kind';
+
     /** In the session of WooCommerce, which keeps it when a visitor signs in; its own number changes then. */
     private const TOKEN = 'sessions_cart';
 
@@ -27,6 +31,7 @@ final class Cart
         add_action('woocommerce_before_cart_emptied', self::removeAll(...), 10, 0);
         add_action('woocommerce_cart_item_restored', self::check(...), 10, 0);
         add_action('woocommerce_check_cart_items', self::check(...), 10, 0);
+        add_action('woocommerce_before_calculate_totals', self::price(...));
         add_filter('woocommerce_get_item_data', self::describe(...), 10, 2);
     }
 
@@ -62,7 +67,9 @@ final class Cart
         if ($id === 0 || $cart === null) {
             return;
         }
-        $added = self::add($cart, $id, max(1, Stored::number($_POST[self::SEATS] ?? 1)));
+        $kinds = Stored::list(Stored::list($_POST[self::KINDS] ?? null)[$id] ?? null);
+        $seats = $kinds === [] ? [max(1, Stored::number($_POST[self::SEATS] ?? 1))] : array_filter(array_map(Stored::number(...), $kinds));
+        $added = self::add($cart, $id, $seats);
         self::remember();
         $back = wp_get_referer();
         wp_safe_redirect($added || $back === false ? wc_get_cart_url() : $back) && exit;
@@ -127,7 +134,8 @@ final class Cart
         foreach (self::lines($cart) as $id => $lines) {
             $wanted = array_sum($lines);
             $session = Timetable::session($id);
-            $left = $session !== null && self::open($session) && self::sold($cart, array_keys($lines)) === [$session->product] ? self::reserve($id, $wanted) : 0;
+            $offered = $session !== null && array_diff(self::kinds($cart, array_keys($lines)), array_keys(Prices::of($session))) === [];
+            $left = $session !== null && $offered && self::open($session) && self::sold($cart, array_keys($lines)) === [$session->product] ? self::reserve($id, $wanted) : 0;
             if ($left >= $wanted) {
                 continue;
             }
@@ -137,7 +145,7 @@ final class Cart
                 $rest -= min($seats, $rest);
             }
             self::keep($id, $left);
-            wc_add_notice($session === null
+            wc_add_notice($session === null || !$offered
                 ? __('A date in your cart is no longer offered, so we took it out.', 'wp-woo-bookings')
                 /* translators: %s: a date and time */
                 : sprintf(__('There are not enough places left on %s, so we changed your cart.', 'wp-woo-bookings'), esc_html(Words::when($session))), 'error');
@@ -154,7 +162,27 @@ final class Cart
         $id = self::of($line);
         $session = $id === 0 ? null : Timetable::session($id);
 
-        return [...Stored::list($data), ...($session === null ? [] : Words::describe($session))];
+        return [...Stored::list($data), ...($session === null ? [] : [...Words::describe($session), ...Words::whom(Prices::of($session)[self::kind($line)] ?? null)])];
+    }
+
+    /** A seat costs what its kind, its room and its session say. */
+    public static function price(mixed $cart): void
+    {
+        foreach ($cart instanceof \WC_Cart ? array_map(Stored::list(...), $cart->get_cart()) : [] as $line) {
+            $session = Timetable::session(self::of($line));
+            $price = $session === null ? null : Prices::of($session)[self::kind($line)]->price ?? null;
+            $product = $line['data'] ?? null;
+            // Not when it is the same, so that a discount by another plugin isn't counted twice.
+            if ($price !== null && $product instanceof \WC_Product && $price !== Prices::plain($product->get_price())) {
+                $product->set_price($price);
+            }
+        }
+    }
+
+    /** Who the seats of a line are for; 0 for anybody. */
+    public static function kind(mixed $line): int
+    {
+        return Stored::number(Stored::list($line)[self::KIND] ?? 0);
     }
 
     /** The session of a line; 0 for any other product. */
@@ -188,6 +216,18 @@ final class Cart
         return array_values(array_unique(array_map(static fn(string $key): int => Stored::number(Stored::list($lines[$key] ?? [])['product_id'] ?? 0), $keys)));
     }
 
+    /**
+     * @param list<string> $keys
+     *
+     * @return list<int> who these lines are for
+     */
+    private static function kinds(\WC_Cart $cart, array $keys): array
+    {
+        $lines = $cart->get_cart();
+
+        return array_map(static fn(string $key): int => self::kind($lines[$key] ?? null), $keys);
+    }
+
     /** WooCommerce has neither in a background task, whatever its own types say. */
     private static function current(): ?\WC_Cart
     {
@@ -210,11 +250,18 @@ final class Cart
         return $session->start() > time();
     }
 
-    private static function add(\WC_Cart $cart, int $id, int $seats): bool
+    /** @param array<array-key, int> $wanted the seats of each kind */
+    private static function add(\WC_Cart $cart, int $id, array $wanted): bool
     {
         $session = Timetable::session($id);
         if ($session === null || !self::open($session)) {
             wc_add_notice(__('This date can no longer be booked.', 'wp-woo-bookings'), 'error');
+
+            return false;
+        }
+        $seats = array_sum($wanted);
+        if ($seats === 0 || array_diff_key($wanted, Prices::of($session)) !== []) {
+            wc_add_notice(__('Please say how many places you want, and for whom.', 'wp-woo-bookings'), 'error');
 
             return false;
         }
@@ -229,10 +276,12 @@ final class Cart
 
             return false;
         }
-        if ($cart->add_to_cart($session->product, $seats, 0, [], [self::SESSION => $id]) === false) {
-            self::keep($id, $before); // WooCommerce has said why
+        foreach ($wanted as $kind => $places) {
+            if ($cart->add_to_cart($session->product, $places, 0, [], [self::SESSION => $id] + ($kind === 0 ? [] : [self::KIND => $kind])) === false) {
+                self::keep($id, array_sum(self::lines($cart)[$id] ?? [])); // WooCommerce has said why
 
-            return false;
+                return false;
+            }
         }
 
         return true;

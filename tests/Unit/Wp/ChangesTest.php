@@ -11,6 +11,7 @@ use Sessions\Stored;
 use Sessions\Wp\Attendees;
 use Sessions\Wp\Changes;
 use Sessions\Wp\Ledger;
+use Sessions\Wp\Prices;
 use Sessions\Wp\Tables;
 use Sessions\Wp\Timetable;
 
@@ -92,6 +93,23 @@ final class ChangesTest extends ShopTestCase
         }
         self::assertSame([$order->get_id() => 3], Ledger::orders($this->class));
         self::assertSame([], $this->mailed);
+    }
+
+    public function testOnlyToADateForTheSamePrice(): void
+    {
+        $child = Prices::addKind($this->product, 'Child', '8');
+        Prices::addKind($this->product, 'Adult', '20');
+        $_POST = ['sessions_session' => (string) $this->class, 'sessions_kinds' => [$this->class => [$child => '2']]];
+        do_action('wp_loaded');
+        [$order, $item] = $this->order(0);
+        Prices::set($this->product, 0, $this->later, $child, '9');
+        self::assertStringNotContainsString('Another date', self::page($order));
+        self::send($order, $item, $this->later);
+        self::assertStringContainsString('nothing was changed', self::said());
+
+        Prices::set($this->product, 0, $this->later, $child, '');
+        self::send($order, $item, $this->later);
+        self::assertSame([$order->get_id() => 2], Ledger::orders($this->later));
     }
 
     public function testADateThatIsRemovedInTheSameMoment(): void
@@ -187,7 +205,9 @@ final class ChangesTest extends ShopTestCase
     /** @return array{\WC_Order, int} the order and its only line */
     private function order(int $seats): array
     {
-        self::choose($this->class, $seats);
+        if ($seats > 0) { // else they are in the cart already
+            self::choose($this->class, $seats);
+        }
         $order = wc_get_order(WC()->checkout()->create_order(['payment_method' => '', 'billing_email' => 'ann@example.org']));
         self::assertInstanceOf(\WC_Order::class, $order);
         $order->payment_complete();

@@ -11,7 +11,7 @@ use Sessions\Stored;
 /** The plugin's own tables. Times are seconds since 1970. */
 final class Tables
 {
-    private const VERSION = '1';
+    private const VERSION = '2';
     private const OPTION = 'sessions_tables_version';
 
     /** Also runs after an update, when nothing activates the plugin again. */
@@ -62,6 +62,20 @@ final class Tables
                 name varchar(200) NOT NULL,
                 email varchar(200) NOT NULL,
                 PRIMARY KEY  (item, number)',
+            'kind' => 'id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+                product bigint(20) unsigned NOT NULL,
+                name varchar(200) NOT NULL,
+                amount decimal(19,4) NOT NULL,
+                PRIMARY KEY  (id),
+                KEY product (product)',
+            'price' => 'product bigint(20) unsigned NOT NULL,
+                room bigint(20) unsigned NOT NULL,
+                session bigint(20) unsigned NOT NULL,
+                kind bigint(20) unsigned NOT NULL,
+                amount decimal(19,4) NOT NULL,
+                offered tinyint(1) NOT NULL,
+                PRIMARY KEY  (product, room, session, kind),
+                KEY session (session)',
         ];
         foreach ($columns as $name => $definition) {
             dbDelta('CREATE TABLE ' . self::name($name) . " ({$definition}) " . self::database()->get_charset_collate() . ';');

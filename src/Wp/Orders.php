@@ -17,6 +17,7 @@ final class Orders
     public const LATE = 'sessions_order_late';
 
     private const SESSION = '_sessions_session';
+    private const KIND = '_sessions_kind';
     private const CART = '_sessions_cart';
 
     /** In these an order has no seats: it isn't placed yet, or it is over. */
@@ -49,6 +50,19 @@ final class Orders
             return;
         }
         self::put($item, $session);
+        $kind = Prices::of($session)[Cart::kind($line)] ?? null;
+        foreach (Words::whom($kind) as ['key' => $name, 'value' => $value]) {
+            $item->add_meta_data(self::KIND, (string) Cart::kind($line), true);
+            $item->add_meta_data($name, $value, true);
+        }
+    }
+
+    /** Who the seats of a line are for; 0 for anybody. */
+    public static function kind(\WC_Order $order, int $item): int
+    {
+        $line = $order->get_item($item);
+
+        return $line instanceof \WC_Order_Item_Product ? Stored::number($line->get_meta(self::KIND)) : 0;
     }
 
     /** @param ?Session $before what the line said until now */
@@ -77,7 +91,7 @@ final class Orders
      */
     public static function hide(mixed $keys): array
     {
-        return [...Stored::list($keys), self::SESSION];
+        return [...Stored::list($keys), self::SESSION, self::KIND];
     }
 
     /**

@@ -27,7 +27,7 @@
 	border-block-end: 1px solid var(--sessions-line);
 }
 
-.sessions-dates label {
+.sessions-dates li > label {
 	display: grid;
 	grid-template-columns: auto 1fr auto;
 	gap: 0 0.75rem;
@@ -35,12 +35,12 @@
 	cursor: pointer;
 }
 
-.sessions-dates input {
+.sessions-dates li > label input {
 	grid-row: 1 / span 3;
 	margin-block-start: 0.35em;
 }
 
-.sessions-dates span {
+.sessions-dates li > label > span {
 	grid-column: 2;
 }
 
@@ -49,18 +49,37 @@
 	text-wrap: balance;
 }
 
-.sessions-dates .sessions-price,
-.sessions-dates .sessions-left {
+.sessions-dates label > .sessions-price,
+.sessions-dates label > .sessions-left {
 	grid-column: 3;
 	text-align: end;
 }
 
-.sessions-dates .sessions-price {
+.sessions-dates label > .sessions-price {
 	grid-row: 1;
 }
 
-.sessions-dates .sessions-left {
+.sessions-dates label > .sessions-left {
 	grid-row: 2;
+}
+
+/* Without :has(), every date shows its fields; only those of the chosen one are read. */
+.sessions-kinds {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem 1.5rem;
+	padding: 0 0 0.75rem 1.75rem;
+}
+
+.sessions-kinds input {
+	width: 5rem;
+}
+
+@supports selector(:has(a)) {
+	.sessions-dates li:not(:has(> label input:checked)) .sessions-kinds,
+	.sessions:has(.sessions-with-kinds > label input:checked) .sessions-order label {
+		display: none;
+	}
 }
 
 .sessions-full label {

@@ -16,55 +16,33 @@ use Sessions\Stored;
 /** Where the shop owner sets up rooms, plans sessions and sees who booked them. */
 final class TimetablePage
 {
-    public const PAGE = 'sessions';
-    private const RIGHT = 'manage_woocommerce';
-
     public static function register(): void
     {
         add_action('admin_menu', static function (): void {
-            add_menu_page(__('Bookings', 'wp-woo-bookings'), __('Bookings', 'wp-woo-bookings'), self::RIGHT, self::PAGE, self::show(...), 'dashicons-calendar-alt', 56);
+            add_menu_page(__('Bookings', 'wp-woo-bookings'), __('Bookings', 'wp-woo-bookings'), Screen::RIGHT, Screen::PAGE, self::show(...), 'dashicons-calendar-alt', 56);
         });
-        self::answer('sessions_room', self::saveRoom(...));
-        self::answer('sessions_plan', self::plan(...));
-        self::answer('sessions_change', self::change(...));
-        self::answer('sessions_remove', self::remove(...));
-        self::answer('sessions_rules', self::rules(...));
-    }
-
-    /** @param array<string, int|string> $arguments */
-    public static function address(array $arguments = []): string
-    {
-        return add_query_arg($arguments, admin_url('admin.php?page=' . self::PAGE));
-    }
-
-    /**
-     * What a form sends: only from somebody who may, only from that form, and then back to a page that says how it went.
-     *
-     * @param non-empty-string $action
-     * @param \Closure(): array<string, int|string> $do the page to show
-     */
-    private static function answer(string $action, \Closure $do): void
-    {
-        add_action("admin_post_{$action}", static function () use ($action, $do): void {
-            $allowed = current_user_can(self::RIGHT) && wp_verify_nonce(Stored::text($_POST['_wpnonce'] ?? ''), $action) !== false;
-            wp_safe_redirect(self::address($allowed ? $do() : ['result' => 'refused'])) && exit;
-        });
+        Screen::answer('sessions_room', self::saveRoom(...));
+        Screen::answer('sessions_plan', self::plan(...));
+        Screen::answer('sessions_change', self::change(...));
+        Screen::answer('sessions_remove', self::remove(...));
+        Screen::answer('sessions_rules', self::rules(...));
+        PricesPage::register();
     }
 
     /** @return array<string, int|string> */
     private static function saveRoom(): array
     {
         $id = Stored::number($_POST['room'] ?? 0);
-        $zone = self::zone(self::sent('zone'));
-        $name = self::sent('name');
+        $zone = self::zone(Screen::sent('zone'));
+        $name = Screen::sent('name');
         if ($zone === null || $name === '' || ($id > 0 && Timetable::room($id) === null)) {
             return ['room' => $id, 'result' => 'wrong'];
         }
         $size = Stored::number($_POST['size'] ?? 0);
         if ($id > 0) {
-            Timetable::changeRoom(new Room($id, $name, self::sent('address'), $size, $zone));
+            Timetable::changeRoom(new Room($id, $name, Screen::sent('address'), $size, $zone));
         } else {
-            Timetable::addRoom($name, $size, self::sent('address'), $zone);
+            Timetable::addRoom($name, $size, Screen::sent('address'), $zone);
         }
 
         return ['result' => 'saved'];
@@ -78,10 +56,10 @@ final class TimetablePage
         if (!$product instanceof \WC_Product_Simple || $days === []) {
             return ['plan' => 1, 'result' => 'wrong'];
         }
-        $except = preg_split('/[\s,;]+/', self::sent('except'), -1, PREG_SPLIT_NO_EMPTY);
-        $from = self::sent('from');
+        $except = preg_split('/[\s,;]+/', Screen::sent('except'), -1, PREG_SPLIT_NO_EMPTY);
+        $from = Screen::sent('from');
         try {
-            $schedule = new Schedule($days, self::sent('time'), Stored::number($_POST['length'] ?? 0), $from, self::sent('until') ?: $from, Stored::number($_POST['weeks'] ?? 1), $except === false ? [] : $except);
+            $schedule = new Schedule($days, Screen::sent('time'), Stored::number($_POST['length'] ?? 0), $from, Screen::sent('until') ?: $from, Stored::number($_POST['weeks'] ?? 1), $except === false ? [] : $except);
             $made = Timetable::plan($product->get_id(), Stored::number($_POST['room'] ?? 0), $schedule, self::most(), isset($_POST['over']));
         } catch (\InvalidArgumentException) {
             return ['plan' => 1, 'result' => 'wrong'];
@@ -94,7 +72,15 @@ final class TimetablePage
     private static function change(): array
     {
         $id = Stored::number($_POST['session'] ?? 0);
+        $prices = PricesPage::sent($_POST['price'] ?? null);
+        $session = Timetable::session($id);
+        if ($prices === null || $session === null) {
+            return ['session' => $id, 'result' => 'wrong'];
+        }
         Timetable::limit($id, self::most(), isset($_POST['over']));
+        foreach ($prices as $kind => $price) {
+            Prices::set($session->product, 0, $id, $kind, $price);
+        }
 
         return ['session' => $id, 'result' => 'saved'];
     }
@@ -114,8 +100,8 @@ final class TimetablePage
     /** @return array<string, int|string> */
     private static function rules(): array
     {
-        Changes::allow(Changes::MOVE, self::sent('move'));
-        Changes::allow(Changes::CANCEL, self::sent('cancel'));
+        Changes::allow(Changes::MOVE, Screen::sent('move'));
+        Changes::allow(Changes::CANCEL, Screen::sent('cancel'));
 
         return ['result' => 'saved'];
     }
@@ -123,14 +109,9 @@ final class TimetablePage
     /** Empty for as many as the room is for. */
     private static function most(): ?int
     {
-        $most = self::sent('most');
+        $most = Screen::sent('most');
 
         return $most === '' ? null : Stored::number($most);
-    }
-
-    private static function sent(string $field): string
-    {
-        return sanitize_text_field(Stored::text(wp_unslash($_POST[$field] ?? '')));
     }
 
     private static function zone(string $name): ?\DateTimeZone
@@ -150,6 +131,8 @@ final class TimetablePage
             self::roomForm(Stored::number($_GET['room']));
         } elseif (isset($_GET['plan'])) {
             self::planForm();
+        } elseif (isset($_GET['prices'])) {
+            PricesPage::show(Stored::number($_GET['prices']));
         } elseif (isset($_GET['session'])) {
             self::one(Stored::number($_GET['session']));
         } else {
@@ -180,8 +163,8 @@ final class TimetablePage
     {
         $rooms = Timetable::rooms();
         echo '<h1 class="wp-heading-inline">' . esc_html__('Bookings', 'wp-woo-bookings') . '</h1> '
-            . ($rooms === [] ? '' : self::link(['plan' => 1], __('Plan sessions', 'wp-woo-bookings'), 'page-title-action'))
-            . ' ' . self::link(['room' => 0], __('Add a room', 'wp-woo-bookings'), 'page-title-action');
+            . ($rooms === [] ? '' : Screen::link(['plan' => 1], __('Plan sessions', 'wp-woo-bookings'), 'page-title-action'))
+            . ' ' . Screen::link(['room' => 0], __('Add a room', 'wp-woo-bookings'), 'page-title-action');
         if ($rooms === []) {
             echo '<p>' . esc_html__('Start with a room: the place where your sessions happen, and how many people fit in.', 'wp-woo-bookings') . '</p>';
 
@@ -198,27 +181,27 @@ final class TimetablePage
             $names[$session->product] ??= self::product($session->product);
             $room = $rooms[$session->room] ?? null;
             $rows[] = [
-                self::link(['session' => $session->id], Words::at($session, $room), 'row-title'),
-                esc_html($names[$session->product]),
+                Screen::link(['session' => $session->id], Words::at($session, $room), 'row-title'),
+                Screen::link(['prices' => $session->product], $names[$session->product], ''),
                 esc_html($room->name ?? ''),
                 (string) ($booked[$session->id] ?? 0),
                 isset($seats[$session->id]) ? esc_html(self::left($session, $seats[$session->id])) : '',
             ];
         }
         echo '<h2>' . esc_html((string) wp_date('F Y', $month->getTimestamp())) . '</h2><p>'
-            . self::link(['month' => $month->modify('-1 month')->format('Y-m')], __('Previous month', 'wp-woo-bookings'), 'button') . ' '
-            . self::link(['month' => $end->format('Y-m')], __('Next month', 'wp-woo-bookings'), 'button') . '</p>'
-            . self::table([__('Date', 'wp-woo-bookings'), __('Product', 'wp-woo-bookings'), __('Room', 'wp-woo-bookings'), __('Booked', 'wp-woo-bookings'), __('Left', 'wp-woo-bookings')], $rows, __('Nothing is planned in this month.', 'wp-woo-bookings'));
+            . Screen::link(['month' => $month->modify('-1 month')->format('Y-m')], __('Previous month', 'wp-woo-bookings'), 'button') . ' '
+            . Screen::link(['month' => $end->format('Y-m')], __('Next month', 'wp-woo-bookings'), 'button') . '</p>'
+            . Screen::table([__('Date', 'wp-woo-bookings'), __('Product', 'wp-woo-bookings'), __('Room', 'wp-woo-bookings'), __('Booked', 'wp-woo-bookings'), __('Left', 'wp-woo-bookings')], $rows, __('Nothing is planned in this month.', 'wp-woo-bookings'));
         $places = [];
         foreach ($rooms as $room) {
-            $places[] = [self::link(['room' => $room->id], $room->name, 'row-title'), esc_html($room->address), (string) $room->size, esc_html($room->zone->getName())];
+            $places[] = [Screen::link(['room' => $room->id], $room->name, 'row-title'), esc_html($room->address), (string) $room->size, esc_html($room->zone->getName())];
         }
-        echo '<h2>' . esc_html__('Rooms', 'wp-woo-bookings') . '</h2>' . self::table([__('Name', 'wp-woo-bookings'), __('Address', 'wp-woo-bookings'), __('People', 'wp-woo-bookings'), __('Time zone', 'wp-woo-bookings')], $places, '')
+        echo '<h2>' . esc_html__('Rooms', 'wp-woo-bookings') . '</h2>' . Screen::table([__('Name', 'wp-woo-bookings'), __('Address', 'wp-woo-bookings'), __('People', 'wp-woo-bookings'), __('Time zone', 'wp-woo-bookings')], $places, '')
             . '<p>' . esc_html__('To show all dates on a page:', 'wp-woo-bookings') . ' <code>[sessions]</code></p>'
             . '<h2>' . esc_html__('Changes by customers', 'wp-woo-bookings') . '</h2><p>' . esc_html__('Customers can do this themselves on the page of their order, until so many hours before the session. Leave it empty if they may not. A cancelled booking is never refunded by itself; you get an email.', 'wp-woo-bookings') . '</p>'
-            . self::form('sessions_rules', [], [
-                __('Move to another date, hours before', 'wp-woo-bookings') => self::input('move', Changes::hours(Changes::MOVE), 'min="0" class="small-text"', 'number'),
-                __('Cancel, hours before', 'wp-woo-bookings') => self::input('cancel', Changes::hours(Changes::CANCEL), 'min="0" class="small-text"', 'number'),
+            . Screen::form('sessions_rules', [], [
+                __('Move to another date, hours before', 'wp-woo-bookings') => Screen::input('move', Changes::hours(Changes::MOVE), 'min="0" class="small-text"', 'number'),
+                __('Cancel, hours before', 'wp-woo-bookings') => Screen::input('cancel', Changes::hours(Changes::CANCEL), 'min="0" class="small-text"', 'number'),
             ]);
     }
 
@@ -245,10 +228,10 @@ final class TimetablePage
         $room = Timetable::room($id);
         $zone = $room->zone ?? wp_timezone();
         echo '<h1>' . ($room === null ? esc_html__('Add a room', 'wp-woo-bookings') : esc_html__('Edit a room', 'wp-woo-bookings')) . '</h1>'
-            . self::form('sessions_room', ['room' => $room->id ?? 0], [
-                __('Name', 'wp-woo-bookings') => self::input('name', $room->name ?? '', 'required class="regular-text"'),
-                __('Address', 'wp-woo-bookings') => self::input('address', $room->address ?? '', 'class="regular-text"'),
-                __('People that fit in', 'wp-woo-bookings') => self::input('size', (string) ($room->size ?? 1), 'min="1" required class="small-text"', 'number'),
+            . Screen::form('sessions_room', ['room' => $room->id ?? 0], [
+                __('Name', 'wp-woo-bookings') => Screen::input('name', $room->name ?? '', 'required class="regular-text"'),
+                __('Address', 'wp-woo-bookings') => Screen::input('address', $room->address ?? '', 'class="regular-text"'),
+                __('People that fit in', 'wp-woo-bookings') => Screen::input('size', (string) ($room->size ?? 1), 'min="1" required class="small-text"', 'number'),
                 __('Time zone', 'wp-woo-bookings') => '<select name="zone">' . wp_timezone_choice(self::choice($zone), get_user_locale()) . '</select>',
             ]);
     }
@@ -280,16 +263,16 @@ final class TimetablePage
             $rooms .= "<option value=\"{$room->id}\">" . esc_html($room->name) . '</option>';
         }
         echo '<h1>' . esc_html__('Plan sessions', 'wp-woo-bookings') . '</h1><p>' . esc_html__('Every date becomes a session of its own, which you can change or remove later. For a single session, leave the last day empty.', 'wp-woo-bookings') . '</p>'
-            . self::form('sessions_plan', [], [
+            . Screen::form('sessions_plan', [], [
                 __('Product', 'wp-woo-bookings') => '<span style="display:block;width:25em;max-width:100%"><select class="wc-product-search" name="product" required data-action="woocommerce_json_search_products" data-placeholder="' . esc_attr__('Search for a product', 'wp-woo-bookings') . '" style="width:100%"></select></span>',
                 __('Room', 'wp-woo-bookings') => "<select name=\"room\">{$rooms}</select>",
                 __('Weekdays', 'wp-woo-bookings') => $days,
-                __('Starts at', 'wp-woo-bookings') => self::input('time', '09:00', 'required', 'time'),
-                __('Length in minutes', 'wp-woo-bookings') => self::input('length', '60', 'min="1" required class="small-text"', 'number'),
-                __('First day', 'wp-woo-bookings') => self::input('from', '', 'required', 'date'),
-                __('Last day', 'wp-woo-bookings') => self::input('until', '', '', 'date'),
-                __('Every how many weeks', 'wp-woo-bookings') => self::input('weeks', '1', 'min="1" required class="small-text"', 'number'),
-                __('Not on these days', 'wp-woo-bookings') => self::input('except', '', 'class="regular-text" placeholder="2100-12-25, 2100-12-26"'),
+                __('Starts at', 'wp-woo-bookings') => Screen::input('time', '09:00', 'required', 'time'),
+                __('Length in minutes', 'wp-woo-bookings') => Screen::input('length', '60', 'min="1" required class="small-text"', 'number'),
+                __('First day', 'wp-woo-bookings') => Screen::input('from', '', 'required', 'date'),
+                __('Last day', 'wp-woo-bookings') => Screen::input('until', '', '', 'date'),
+                __('Every how many weeks', 'wp-woo-bookings') => Screen::input('weeks', '1', 'min="1" required class="small-text"', 'number'),
+                __('Not on these days', 'wp-woo-bookings') => Screen::input('except', '', 'class="regular-text" placeholder="2100-12-25, 2100-12-26"'),
             ] + self::limits(null, false));
     }
 
@@ -297,7 +280,7 @@ final class TimetablePage
     private static function limits(?int $most, bool $over): array
     {
         return [
-            __('Most people (empty for as many as fit in the room)', 'wp-woo-bookings') => self::input('most', (string) $most, 'min="0" class="small-text"', 'number'),
+            __('Most people (empty for as many as fit in the room)', 'wp-woo-bookings') => Screen::input('most', (string) $most, 'min="0" class="small-text"', 'number'),
             __('May have more people than fit in the room', 'wp-woo-bookings') => '<input type="checkbox" name="over" value="1"' . ($over ? ' checked' : '') . '>',
         ];
     }
@@ -318,10 +301,11 @@ final class TimetablePage
             }
         }
         echo '<h1>' . esc_html(self::product($session->product)) . '</h1><p>' . esc_html(implode(', ', array_column(Words::describe($session), 'value')) . '. ' . __('Seats left:', 'wp-woo-bookings') . ' ' . self::left($session, Ledger::seats($session))) . '</p>'
-            . self::form('sessions_change', ['session' => $id], self::limits($session->most, $session->over))
+            . Screen::form('sessions_change', ['session' => $id], self::limits($session->most, $session->over) + PricesPage::fields($session->product, $id))
+            . '<p>' . Screen::link(['prices' => $session->product], __('All prices of this product', 'wp-woo-bookings'), '') . '</p>'
             . '<h2>' . esc_html__('Who booked', 'wp-woo-bookings') . '</h2>'
-            . self::table([__('Name', 'wp-woo-bookings'), __('Email', 'wp-woo-bookings'), __('Seats', 'wp-woo-bookings'), __('Who comes', 'wp-woo-bookings'), __('Order', 'wp-woo-bookings')], $rows, __('Nobody yet.', 'wp-woo-bookings'))
-            . ($rows === [] ? self::form('sessions_remove', ['session' => $id], [], __('Remove this session', 'wp-woo-bookings')) : '');
+            . Screen::table([__('Name', 'wp-woo-bookings'), __('Email', 'wp-woo-bookings'), __('Seats', 'wp-woo-bookings'), __('Who comes', 'wp-woo-bookings'), __('Order', 'wp-woo-bookings')], $rows, __('Nobody yet.', 'wp-woo-bookings'))
+            . ($rows === [] ? Screen::form('sessions_remove', ['session' => $id], [], __('Remove this session', 'wp-woo-bookings')) : '');
     }
 
     /** @param list<array{name: string, email: string}> $people */
@@ -340,56 +324,5 @@ final class TimetablePage
 
         /* translators: %d: number of a product that was deleted */
         return $product instanceof \WC_Product ? $product->get_name() : sprintf(__('Product %d, which is gone', 'wp-woo-bookings'), $id);
-    }
-
-    /** @param array<string, int|string> $arguments */
-    private static function link(array $arguments, string $text, string $class): string
-    {
-        return '<a class="' . $class . '" href="' . esc_url(self::address($arguments)) . '">' . esc_html($text) . '</a>';
-    }
-
-    private static function input(string $name, string $value, string $more, string $type = 'text'): string
-    {
-        return "<input type=\"{$type}\" name=\"{$name}\" value=\"" . esc_attr($value) . "\" {$more}>";
-    }
-
-    /**
-     * @param array<string, int> $hidden
-     * @param array<string, string> $fields by their label
-     */
-    private static function form(string $action, array $hidden, array $fields, string $button = ''): string
-    {
-        $rows = '';
-        foreach ($fields as $label => $field) {
-            $rows .= '<tr><th scope="row">' . esc_html($label) . '</th><td>' . (str_contains($field, '<label') ? $field : '<label><span class="screen-reader-text">' . esc_html($label) . "</span>{$field}</label>") . '</td></tr>';
-        }
-        $sent = '';
-        foreach ($hidden as $name => $value) {
-            $sent .= "<input type=\"hidden\" name=\"{$name}\" value=\"{$value}\">";
-        }
-
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="' . $action . "\">{$sent}" . wp_nonce_field($action, display: false)
-            . ($rows === '' ? '' : "<table class=\"form-table\">{$rows}</table>") . get_submit_button($button, $button === '' ? 'primary' : 'delete') . '</form>';
-    }
-
-    /**
-     * @param list<string> $head
-     * @param list<list<string>> $rows already escaped
-     */
-    private static function table(array $head, array $rows, string $empty): string
-    {
-        if ($rows === []) {
-            return '<p>' . esc_html($empty) . '</p>';
-        }
-        $html = '<div style="overflow-x:auto"><table class="widefat striped"><thead><tr>';
-        foreach ($head as $cell) {
-            $html .= '<th scope="col">' . esc_html($cell) . '</th>';
-        }
-        $html .= '</tr></thead><tbody>';
-        foreach ($rows as $row) {
-            $html .= '<tr><td>' . implode('</td><td>', $row) . '</td></tr>';
-        }
-
-        return $html . '</tbody></table></div>';
     }
 }
