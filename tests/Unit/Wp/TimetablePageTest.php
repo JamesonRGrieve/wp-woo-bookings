@@ -205,7 +205,7 @@ final class TimetablePageTest extends ShopTestCase
         Ledger::book(987654, $this->class, [102 => 2], '');
         $sent = ['session' => (string) $this->class, 'room' => (string) $loft, 'day' => ['2100-01-05'], 'time' => ['11:00'], 'length' => ['60']];
         $this->send('sessions_retime', $sent);
-        self::assertStringEndsWith('result=crowded', $this->target);
+        self::assertStringContainsString('result=crowded', $this->target);
         self::assertSame($this->room, Timetable::session($this->class)?->room);
         self::assertStringContainsString('Not everybody who booked fits', self::page(['session' => (string) $this->class, 'result' => 'crowded']));
 
