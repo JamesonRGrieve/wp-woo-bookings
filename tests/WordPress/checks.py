@@ -93,7 +93,6 @@ class Visitor:
         status, text, _ = self.ask(CHECKOUT, json.dumps(order).encode(), headers)
         return status, text
 
-
     def order(self, session: int) -> dict[str, str]:
         """Buy one seat; what the form to move it needs."""
         self.choose(session, 1)
