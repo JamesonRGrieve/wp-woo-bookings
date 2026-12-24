@@ -215,11 +215,7 @@ final class WaitingTest extends ShopTestCase
         return Cart::messages();
     }
 
-    /**
-     * @return array{string, string}
-     *
-     * @phpstan-impure
-     */
+    /** @return array{string, string} */
     private function letter(int $number): array
     {
         return $this->letters[$number] ?? ['', ''];
