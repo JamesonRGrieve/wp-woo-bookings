@@ -18,6 +18,21 @@ final class Timetable
     /** On a product that is only sold with a session. */
     private const BOOKABLE = '_sessions_bookable';
 
+    /** What was planned there stays at the same moment, also when the clock of the room was wrong. */
+    public static function changeRoom(Room $room): void
+    {
+        Tables::run('UPDATE %i SET name = %s, address = %s, size = %d, zone = %s WHERE id = %d', Tables::name('room'), $room->name, $room->address, $room->size, $room->zone->getName(), $room->id);
+    }
+
+    /** Seats that are booked stay booked, also when there are more of them than this. */
+    public static function limit(int $session, ?int $most, bool $over): void
+    {
+        Tables::run('UPDATE %i SET most = NULL, over_room = %d WHERE id = %d', Tables::name('session'), (int) $over, $session);
+        if ($most !== null) {
+            Tables::run('UPDATE %i SET most = %d WHERE id = %d', Tables::name('session'), $most, $session);
+        }
+    }
+
     /** @param ?\DateTimeZone $zone null for that of the site */
     public static function addRoom(string $name, int $size, string $address = '', ?\DateTimeZone $zone = null): int
     {

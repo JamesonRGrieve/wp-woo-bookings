@@ -55,9 +55,8 @@ final class Ledger
             $taken[$id] = Stored::number($row['seats'] ?? 0);
             $holds[$id] = Stored::number($row['own'] ?? 0);
         }
-        foreach (Tables::rows('SELECT session, SUM(seats) AS seats FROM %i WHERE session IN (SELECT session FROM %i WHERE start_at < %d AND end_at > %d) GROUP BY session', Tables::name('booking'), Tables::name('meeting'), $until, $from) as $row) {
-            $id = Stored::number($row['session'] ?? 0);
-            $taken[$id] = ($taken[$id] ?? 0) + Stored::number($row['seats'] ?? 0);
+        foreach (self::booked($from, $until) as $id => $booked) {
+            $taken[$id] = ($taken[$id] ?? 0) + $booked;
         }
         $others = Timetable::between($from, $until);
         $rooms = Timetable::rooms();
@@ -129,6 +128,64 @@ final class Ledger
     public static function release(string $owner, int $session): void
     {
         Tables::run('DELETE FROM %i WHERE owner = %s AND session = %d AND order_id = 0', Tables::name('hold'), $owner, $session);
+    }
+
+    /**
+     * Takes a session out of the timetable, unless somebody booked it or is about to.
+     *
+     * @return bool whether it is gone
+     */
+    public static function remove(int $session): bool
+    {
+        return self::change($session, static function (Session $session): ?Seats {
+            $rows = [
+                ...Tables::rows('SELECT seats FROM %i WHERE session = %d FOR UPDATE', Tables::name('booking'), $session->id),
+                ...Tables::rows('SELECT seats FROM %i WHERE session = %d AND until > %d FOR UPDATE', Tables::name('hold'), $session->id, time()),
+            ];
+            if ($rows !== []) {
+                return self::count($session, '', 0);
+            }
+            foreach (['hold', 'meeting'] as $table) {
+                Tables::run('DELETE FROM %i WHERE session = %d', Tables::name($table), $session->id);
+            }
+            Tables::run('DELETE FROM %i WHERE id = %d', Tables::name('session'), $session->id);
+
+            return null;
+        }) === null;
+    }
+
+    /**
+     * Who booked a session.
+     *
+     * @return array<int, int> seats by order
+     *
+     * @phpstan-impure
+     */
+    public static function orders(int $session): array
+    {
+        $orders = [];
+        foreach (Tables::rows('SELECT order_id, SUM(seats) AS seats FROM %i WHERE session = %d GROUP BY order_id ORDER BY order_id', Tables::name('booking'), $session) as $row) {
+            $orders[Stored::number($row['order_id'] ?? 0)] = Stored::number($row['seats'] ?? 0);
+        }
+
+        return $orders;
+    }
+
+    /**
+     * The seats booked in every session that meets between these times.
+     *
+     * @return array<int, int> by session
+     *
+     * @phpstan-impure
+     */
+    public static function booked(int $from, int $until): array
+    {
+        $seats = [];
+        foreach (Tables::rows('SELECT session, SUM(seats) AS seats FROM %i WHERE session IN (SELECT session FROM %i WHERE start_at < %d AND end_at > %d) GROUP BY session', Tables::name('booking'), Tables::name('meeting'), $until, $from) as $row) {
+            $seats[Stored::number($row['session'] ?? 0)] = Stored::number($row['seats'] ?? 0);
+        }
+
+        return $seats;
     }
 
     /** Whether an order that isn't paid still has time. */

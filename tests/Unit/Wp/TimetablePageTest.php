@@ -1,0 +1,207 @@
+<?php
+
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+declare(strict_types=1);
+
+namespace Sessions\Tests\Unit\Wp;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use Sessions\Room;
+use Sessions\Session;
+use Sessions\Wp\Ledger;
+use Sessions\Wp\Tables;
+use Sessions\Wp\Timetable;
+use Sessions\Wp\TimetablePage;
+
+final class TimetablePageTest extends ShopTestCase
+{
+    private const ACTIONS = ['sessions_room', 'sessions_plan', 'sessions_change', 'sessions_remove'];
+
+    private string $target = '';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        get_role('administrator')?->add_cap('manage_woocommerce');
+        wp_set_current_user(0);
+        wp_set_current_user(1);
+        add_filter('wp_redirect', $this->follow(...), 5);
+        remove_all_actions('admin_menu'); // WooCommerce's own expect a whole admin page
+        TimetablePage::register();
+        do_action('admin_menu');
+    }
+
+    protected function tearDown(): void
+    {
+        remove_all_filters('wp_redirect');
+        add_filter('wp_redirect', '__return_false');
+        array_map(remove_all_actions(...), ['admin_menu', 'toplevel_page_sessions', ...array_map(static fn(string $action): string => "admin_post_{$action}", self::ACTIONS)]);
+        wp_set_current_user(0);
+        $_GET = [];
+        $_POST = [];
+    }
+
+    public function testItStartsWithARoom(): void
+    {
+        self::clear();
+        $html = self::page();
+
+        self::assertStringContainsString('Start with a room', $html);
+        self::assertStringNotContainsString('Plan sessions', $html);
+        self::assertStringContainsString('Add a room</h1>', self::page(['room' => '0']));
+    }
+
+    public function testTheMonth(): void
+    {
+        Ledger::book(11, $this->class, [101 => 2], '');
+        $html = self::page(['month' => '2100-01']);
+        self::assertStringContainsString('January 2100', $html);
+        self::assertStringContainsString("session={$this->class}\">2100-01-05 09:00 – 12:00</a></td><td>First aid</td><td>Hall</td><td>2</td><td>4</td>", $html);
+        self::assertStringContainsString('month=2100-02', $html);
+        self::assertStringContainsString('month=2099-12', $html);
+        self::assertStringContainsString('<td>10</td>', $html);
+
+        $other = Timetable::addSession(987654, $this->room, [self::meeting()]);
+        Ledger::book(12, $other, [102 => 7], '');
+        $html = self::page(['month' => '2100-01']);
+        self::assertStringContainsString('1 (1 other session is in the room)', $html);
+        self::assertStringContainsString('Product 987654, which is gone', $html);
+        self::assertStringContainsString('Nothing is planned in this month', self::page());
+    }
+
+    public function testANewRoomAndAChangedOne(): void
+    {
+        $this->send('sessions_room', ['name' => 'O\\\'Brien <b>Hall</b>', 'size' => '12', 'address' => '1 Main Street', 'zone' => 'America/Edmonton']);
+        self::assertStringEndsWith('result=saved', $this->target);
+        $id = (int) array_key_last(array_filter(Timetable::rooms(), static fn(Room $room): bool => $room->name === "O'Brien Hall"));
+        $html = self::page(['room' => (string) $id]);
+        self::assertStringContainsString('Edit a room</h1>', $html);
+        self::assertStringContainsString('1 Main Street', $html);
+        self::assertMatchesRegularExpression('#<option selected="selected" value="America/Edmonton">#', $html);
+
+        $this->send('sessions_room', ['room' => (string) $id, 'name' => 'Hall 2', 'size' => '8', 'zone' => 'UTC+5.5']);
+        self::assertSame(['Hall 2', 8, '+05:30'], [Timetable::room($id)?->name, Timetable::room($id)?->size, Timetable::room($id)?->zone->getName()]);
+        self::assertMatchesRegularExpression('#<option selected="selected" value="UTC\+5\.5">#', self::page(['room' => (string) $id]));
+        $this->send('sessions_room', ['room' => (string) $id, 'name' => 'Hall 2', 'size' => '8', 'zone' => 'UTC+0']);
+        self::assertMatchesRegularExpression('#<option selected="selected" value="UTC\+0">#', self::page(['room' => (string) $id]));
+    }
+
+    public function testARoomThatCannotBe(): void
+    {
+        foreach ([['name' => ' ', 'zone' => 'UTC'], ['name' => 'Hall', 'zone' => 'Moon/Base'], ['name' => 'Hall', 'zone' => 'UTC', 'room' => '987654']] as $fields) {
+            $this->send('sessions_room', $fields);
+            self::assertStringEndsWith('result=wrong', $this->target);
+        }
+        self::assertCount(1, Timetable::rooms());
+    }
+
+    public function testPlanning(): void
+    {
+        $html = self::page(['plan' => '1']);
+        self::assertStringContainsString('value="1"> Monday</label>', $html);
+        self::assertStringContainsString('value="7"> Sunday</label>', $html);
+        self::assertStringContainsString("<option value=\"{$this->room}\">Hall</option>", $html);
+
+        $fields = ['product' => (string) $this->product, 'room' => (string) $this->room, 'days' => ['1', '3', '9'], 'time' => '18:00', 'length' => '90', 'from' => '2100-03-01', 'until' => '2100-03-14', 'weeks' => '1', 'except' => '2100-03-03, 2100-03-10', 'most' => '4', 'over' => '1'];
+        $this->send('sessions_plan', $fields);
+        self::assertStringEndsWith('month=2100-03&result=planned&count=2', $this->target);
+        $made = Timetable::between(4107542400, 4110220800);
+        self::assertSame([[4, true], [4, true]], array_map(static fn(Session $session): array => [$session->most, $session->over], $made));
+        self::assertStringContainsString('2 sessions were added', self::page(['result' => 'planned', 'count' => '2']));
+
+        $this->send('sessions_plan', ['days' => ['5'], 'until' => '', 'from' => '2100-03-05', 'most' => ''] + $fields);
+        self::assertStringEndsWith('count=1', $this->target);
+        self::assertCount(1, array_filter(Timetable::between(4107542400, 4110220800), static fn(Session $session): bool => $session->most === null));
+    }
+
+    public function testAPlanThatCannotBe(): void
+    {
+        $fields = ['product' => (string) $this->product, 'room' => (string) $this->room, 'days' => ['1'], 'time' => '18:00', 'length' => '90', 'from' => '2100-03-01', 'weeks' => '1'];
+        foreach ([['product' => '0'], ['days' => []], ['time' => '25:00'], ['room' => '987654'], ['length' => '0']] as $wrong) {
+            $this->send('sessions_plan', $wrong + $fields);
+            self::assertStringEndsWith('plan=1&result=wrong', $this->target);
+        }
+        self::assertStringContainsString('Nothing was saved', self::page(['plan' => '1', 'result' => 'wrong']));
+    }
+
+    public function testOneSession(): void
+    {
+        self::choose($this->class, 2);
+        $order = wc_get_order(WC()->checkout()->create_order(['payment_method' => '', 'billing_first_name' => 'Ann', 'billing_last_name' => 'Lee', 'billing_email' => 'ann@example.org']));
+        self::assertInstanceOf(\WC_Order::class, $order);
+        $order->payment_complete();
+        Ledger::book(987654, $this->class, [102 => 1], '');
+        $html = self::page(['session' => (string) $this->class]);
+
+        self::assertStringContainsString('First aid</h1>', $html);
+        self::assertStringContainsString('2100-01-05 09:00 – 12:00, Hall. Seats left: 3', $html);
+        self::assertStringContainsString('<td>Ann Lee</td><td>ann@example.org</td><td>2</td>', $html);
+        self::assertStringNotContainsString('Remove this session', $html);
+
+        $this->send('sessions_change', ['session' => (string) $this->class, 'most' => '20', 'over' => '1']);
+        self::assertSame([20, true], [Timetable::session($this->class)?->most, Timetable::session($this->class)?->over]);
+        $this->send('sessions_change', ['session' => (string) $this->class, 'most' => '']);
+        self::assertSame([null, false], [Timetable::session($this->class)?->most, Timetable::session($this->class)?->over]);
+    }
+
+    public function testRemovingASession(): void
+    {
+        self::assertStringContainsString('Remove this session', self::page(['session' => (string) $this->class]));
+        Ledger::hold('bob', $this->class, 1, 900);
+        $this->send('sessions_remove', ['session' => (string) $this->class]);
+        self::assertStringEndsWith("session={$this->class}&result=booked", $this->target);
+        self::assertStringContainsString('so it is still there', self::page(['session' => (string) $this->class, 'result' => 'booked']));
+
+        self::wait();
+        $this->send('sessions_remove', ['session' => (string) $this->class]);
+        self::assertStringEndsWith('result=removed&month=2100-01', $this->target);
+        self::assertNull(Timetable::session($this->class));
+        self::assertSame([], Tables::rows('SELECT * FROM %i', Tables::name('meeting')));
+        self::assertStringContainsString('This session is gone', self::page(['session' => (string) $this->class]));
+        $this->send('sessions_remove', ['session' => (string) $this->class]);
+        self::assertStringEndsWith('result=removed', $this->target);
+    }
+
+    /** @return iterable<string, array{bool, string}> */
+    public static function strangers(): iterable
+    {
+        yield 'nobody' => [false, ''];
+        yield 'a form from elsewhere' => [true, 'wrong'];
+    }
+
+    #[DataProvider('strangers')]
+    public function testOnlyTheShopOwner(bool $owner, string $nonce): void
+    {
+        $nonce = $owner ? $nonce : wp_create_nonce('sessions_remove');
+        wp_set_current_user($owner ? 1 : 0);
+        $this->send('sessions_remove', ['session' => (string) $this->class], $nonce);
+
+        self::assertStringEndsWith('result=refused', $this->target);
+        self::assertNotNull(Timetable::session($this->class));
+    }
+
+    /** @param array<string, string> $query */
+    private static function page(array $query = []): string
+    {
+        $_GET = $query;
+        ob_start();
+        do_action('toplevel_page_sessions');
+
+        return (string) ob_get_clean();
+    }
+
+    /** @param array<string, string|list<string>> $fields */
+    private function send(string $action, array $fields, ?string $nonce = null): void
+    {
+        $_POST = $fields + ['_wpnonce' => $nonce ?? wp_create_nonce($action)];
+        do_action("admin_post_{$action}");
+    }
+
+    private function follow(mixed $address): string
+    {
+        $this->target = is_string($address) ? $address : '';
+
+        return '';
+    }
+}
