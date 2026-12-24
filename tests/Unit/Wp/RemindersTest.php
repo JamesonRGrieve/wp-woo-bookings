@@ -74,7 +74,7 @@ final class RemindersTest extends ShopTestCase
         $this->works = false;
         Reminders::remind();
 
-        self::assertContains('The reminder could not be sent to ann@example.org.', self::notes($order));
+        self::assertContains('The email about the date could not be sent to ann@example.org.', self::notes($order));
     }
 
     public function testManyAtOnce(): void

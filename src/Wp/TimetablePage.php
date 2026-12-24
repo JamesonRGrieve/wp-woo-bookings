@@ -137,7 +137,7 @@ final class TimetablePage
     /** @return array<string, int|string> */
     private static function rules(): array
     {
-        $rules = ['close' => Rules::CLOSE, 'ahead' => Rules::AHEAD, 'move' => Rules::MOVE, 'cancel' => Rules::CANCEL, 'prices' => Rules::PRICES, 'fee' => Rules::FEE, 'fee_hours' => Rules::FEE_HOURS, 'alert' => Rules::ALERT, 'roster' => Rules::ROSTER, 'wait' => Rules::WAIT, 'tickets' => Rules::TICKETS];
+        $rules = ['close' => Rules::CLOSE, 'ahead' => Rules::AHEAD, 'move' => Rules::MOVE, 'cancel' => Rules::CANCEL, 'prices' => Rules::PRICES, 'fee' => Rules::FEE, 'fee_hours' => Rules::FEE_HOURS, 'alert' => Rules::ALERT, 'roster' => Rules::ROSTER, 'wait' => Rules::WAIT, 'tickets' => Rules::TICKETS, 'greet' => Rules::GREET];
         History::watch(0, __('Rules', 'wp-woo-bookings'), static fn(): array => array_map(Rules::get(...), $rules), static function () use ($rules): void {
             foreach ($rules as $field => $rule) {
                 Rules::set($rule, Screen::sent($field));
@@ -269,6 +269,7 @@ final class TimetablePage
                 __('The fee is due from so many hours before (empty for always)', 'wp-woo-bookings') => Screen::input('fee_hours', Rules::get(Rules::FEE_HOURS), 'min="0" class="small-text"', 'number'),
                 __('Cancel until so many hours before (empty for never)', 'wp-woo-bookings') => Screen::input('cancel', Rules::get(Rules::CANCEL), 'min="0" class="small-text"', 'number'),
                 __('Email me when a session is full or has only so many seats left (empty for no email)', 'wp-woo-bookings') => Screen::input('alert', Rules::get(Rules::ALERT), 'min="0" class="small-text"', 'number'),
+                __('A letter to everybody who comes', 'wp-woo-bookings') => '<label><input type="checkbox" name="greet" value="1"' . checked(Rules::get(Rules::GREET), '1', false) . '> ' . esc_html__('As soon as the buyer gives their address: when and where, their ticket and a file for their calendar, without prices.', 'wp-woo-bookings') . '</label>',
                 __('Tickets with a code to scan', 'wp-woo-bookings') => '<label><input type="checkbox" name="tickets" value="1"' . checked(Rules::get(Rules::TICKETS), '1', false) . '> ' . esc_html__('Customers get a ticket for each place. Scan it with the camera of a phone that is signed in here to check somebody in.', 'wp-woo-bookings') . '</label>',
                 __('Waiting list for full sessions: keep free places so many hours for the next in line (empty for no list)', 'wp-woo-bookings') => Screen::input('wait', Rules::get(Rules::WAIT), 'min="1" class="small-text"', 'number'),
                 __('Email instructors who comes, so many hours before (empty for never)', 'wp-woo-bookings') => Screen::input('roster', Rules::get(Rules::ROSTER), 'min="0" class="small-text"', 'number'),
@@ -368,7 +369,7 @@ final class TimetablePage
         foreach (Ledger::orders($id) as $number => $seats) {
             $order = wc_get_order($number);
             if ($order instanceof \WC_Order) {
-                $rows[] = [esc_html($order->get_formatted_billing_full_name()), esc_html($order->get_billing_email()), (string) $seats, self::people(Attendees::of($order, $id)), '<a href="' . esc_url($order->get_edit_order_url()) . '">' . esc_html($order->get_order_number()) . '</a>'];
+                $rows[] = [esc_html($order->get_formatted_billing_full_name()), esc_html($order->get_billing_email()), (string) $seats, self::people($session->product, Attendees::of($order, $id)), '<a href="' . esc_url($order->get_edit_order_url()) . '">' . esc_html($order->get_order_number()) . '</a>'];
             }
         }
         echo '<h1>' . esc_html(self::product($session->product)) . '</h1><p>' . esc_html(implode(', ', array_column(Words::describe($session), 'value')) . '. ' . __('Seats left:', 'wp-woo-bookings') . ' ' . self::left($session, Ledger::seats($session))) . '</p>'
@@ -389,13 +390,26 @@ final class TimetablePage
     }
 
     /** @param list<array{name: string, email: string}> $people */
-    private static function people(array $people): string
+    private static function people(int $product, array $people): string
     {
-        $names = array_map(static fn(array $one): string => $one['name'] === ''
-            ? '<em>' . esc_html__('Not known yet', 'wp-woo-bookings') . '</em>'
-            : esc_html($one['name'] . ($one['email'] === '' ? '' : " ({$one['email']})")), $people);
+        $html = [];
+        foreach ($people as $one) {
+            if ($one === ['name' => '', 'email' => '', 'answers' => []]) {
+                $html[] = '<em>' . esc_html__('Not known yet', 'wp-woo-bookings') . '</em>';
+                continue;
+            }
+            $html[] = esc_html($one['name'] . ($one['email'] === '' ? '' : " ({$one['email']})"));
+            foreach ($one['answers'] as $question => $answer) {
+                $html[] = '<small>' . esc_html("{$question}: {$answer}") . '</small>';
+            }
+            $missing = Questions::missing($product, $one);
+            if ($missing !== []) {
+                /* translators: %s: what is not known about somebody */
+                $html[] = '<em>' . esc_html(sprintf(__('Missing: %s', 'wp-woo-bookings'), implode(', ', $missing))) . '</em>';
+            }
+        }
 
-        return implode('<br>', $names);
+        return implode('<br>', $html);
     }
 
     private static function product(int $id): string

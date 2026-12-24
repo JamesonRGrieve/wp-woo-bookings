@@ -27,12 +27,15 @@ final class Privacy
     public static function export(mixed $email): array
     {
         $data = [];
-        foreach (Tables::rows('SELECT a.item, a.number, a.name, a.email, b.session FROM %i a LEFT JOIN %i b ON b.item = a.item WHERE a.email = %s', Tables::name('attendee'), Tables::name('booking'), Stored::text($email)) as $row) {
+        foreach (Tables::rows('SELECT a.item, a.number, a.name, a.email, a.answers, b.session FROM %i a LEFT JOIN %i b ON b.item = a.item WHERE a.email = %s', Tables::name('attendee'), Tables::name('booking'), Stored::text($email)) as $row) {
             $session = Timetable::session(Stored::number($row['session'] ?? 0));
             $fields = [
                 ['name' => __('Name', 'wp-woo-bookings'), 'value' => Stored::text($row['name'] ?? '')],
                 ['name' => __('Email', 'wp-woo-bookings'), 'value' => Stored::text($row['email'] ?? '')],
             ];
+            foreach (Attendees::answers($row['answers'] ?? '') as $question => $answer) {
+                $fields[] = ['name' => (string) $question, 'value' => $answer];
+            }
             foreach ($session === null ? [] : Words::describe($session) as ['key' => $name, 'value' => $value]) {
                 $fields[] = ['name' => $name, 'value' => $value];
             }

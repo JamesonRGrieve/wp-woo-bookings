@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace Sessions\Wp;
 
+use Sessions\Session;
 use Sessions\Stored;
 
 /**
@@ -15,6 +16,7 @@ use Sessions\Stored;
 final class Attendees
 {
     private const FORM = 'sessions_attendees';
+    private const NOBODY = ['name' => '', 'email' => '', 'answers' => []];
 
     public static function register(): void
     {
@@ -28,7 +30,7 @@ final class Attendees
     /**
      * The people of one session, an empty name where the buyer hasn't said who comes.
      *
-     * @return list<array{name: string, email: string}>
+     * @return list<array{name: string, email: string, answers: array<array-key, string>}>
      */
     public static function of(\WC_Order $order, int $session): array
     {
@@ -36,7 +38,7 @@ final class Attendees
         foreach (Orders::seats($order)[$session] ?? [] as $item => $seats) {
             $known = self::known($item);
             for ($number = 0; $number < $seats; ++$number) {
-                $people[] = $known[$number] ?? ['name' => '', 'email' => ''];
+                $people[] = $known[$number] ?? self::NOBODY;
             }
         }
 
@@ -57,7 +59,7 @@ final class Attendees
             foreach ($items as $item => $seats) {
                 $known = self::known($item);
                 for ($number = 0; $number < $seats; ++$number) {
-                    $fields .= self::person($item, $number, $known[$number] ?? ['name' => '', 'email' => ''], Words::when($session));
+                    $fields .= self::person($item, $number, $known[$number] ?? self::NOBODY, $session);
                 }
             }
         }
@@ -77,12 +79,16 @@ final class Attendees
         if (!$order instanceof \WC_Order || !self::comes($order) || !$order->key_is_valid(Stored::text(wp_unslash($_POST['key'] ?? '')))) {
             return;
         }
-        foreach (Orders::seats($order) as $items) {
-            foreach ($items as $item => $seats) {
+        foreach (Orders::seats($order) as $id => $items) {
+            $session = Timetable::session($id);
+            foreach ($session === null ? [] : $items as $item => $seats) {
+                $known = self::known($item);
                 $people = Stored::list($sent[$item] ?? null);
                 for ($number = 0; $number < $seats; ++$number) {
                     if (isset($people[$number])) {
-                        self::save($item, $number, Stored::list(wp_unslash($people[$number])));
+                        $person = self::read($session->product, Stored::list(wp_unslash($people[$number])), $known[$number] ?? self::NOBODY);
+                        self::save($item, $number, $person);
+                        Reminders::welcome($order, $session, $person, $known[$number]['email'] ?? '');
                     }
                 }
             }
@@ -100,7 +106,7 @@ final class Attendees
         }
         $address = $order->get_checkout_order_received_url() . '#' . self::FORM;
         $text = __('Please tell us who comes:', 'wp-woo-bookings');
-        echo $plain === true ? "\n{$text} " . esc_url_raw($address) . "\n" : '<p>' . esc_html($text) . ' <a href="' . esc_url($address) . '">' . esc_html__('Names of the attendees', 'wp-woo-bookings') . '</a></p>';
+        echo $plain === true ? "\n{$text} " . esc_url_raw($address) . "\n" : '<p>' . esc_html($text) . ' <a href="' . esc_url($address) . '">' . esc_html__('About the attendees', 'wp-woo-bookings') . '</a></p>';
     }
 
     public static function forget(mixed $id): void
@@ -137,9 +143,12 @@ final class Attendees
 
     private static function missing(\WC_Order $order): bool
     {
-        foreach (array_keys(Orders::seats($order)) as $session) {
-            if (in_array('', array_column(self::of($order, $session), 'name'), true)) {
-                return true;
+        foreach (array_keys(Orders::seats($order)) as $id) {
+            $product = Timetable::session($id)->product ?? 0;
+            foreach (self::of($order, $id) as $person) {
+                if (Questions::missing($product, $person) !== []) {
+                    return true;
+                }
             }
         }
 
@@ -152,33 +161,55 @@ final class Attendees
         return !$order->has_status(['checkout-draft', 'cancelled', 'refunded', 'failed', 'trash']);
     }
 
-    /** @return array<int, array{name: string, email: string}> by their number in the line */
+    /** @return array<int, array{name: string, email: string, answers: array<array-key, string>}> by their number in the line */
     public static function known(int $item): array
     {
         $people = [];
         foreach (Tables::rows('SELECT * FROM %i WHERE item = %d', Tables::name('attendee'), $item) as $row) {
-            $people[Stored::number($row['number'] ?? 0)] = ['name' => Stored::text($row['name'] ?? ''), 'email' => Stored::text($row['email'] ?? '')];
+            $people[Stored::number($row['number'] ?? 0)] = ['name' => Stored::text($row['name'] ?? ''), 'email' => Stored::text($row['email'] ?? ''), 'answers' => self::answers($row['answers'] ?? '')];
         }
 
         return $people;
     }
 
-    /** @param array<array-key, mixed> $person */
-    private static function save(int $item, int $number, array $person): void
+    /** @return array<array-key, string> as they are stored, by their question */
+    public static function answers(mixed $stored): array
     {
-        $name = mb_substr(sanitize_text_field(Stored::text($person['name'] ?? '')), 0, 200);
-        $email = mb_substr(sanitize_email(Stored::text($person['email'] ?? '')), 0, 200);
-        Tables::run('REPLACE INTO %i (item, number, name, email) VALUES (%d, %d, %s, %s)', Tables::name('attendee'), $item, $number, $name, $email);
+        return array_map(Stored::text(...), Stored::list(json_decode(Stored::text($stored), true)));
     }
 
-    /** @param array{name: string, email: string} $person */
-    private static function person(int $item, int $number, array $person, string $when): string
+    /**
+     * What was sent about somebody.
+     *
+     * @param array<array-key, mixed> $sent
+     * @param array{name: string, email: string, answers: array<array-key, string>} $known
+     *
+     * @return array{name: string, email: string, answers: array<array-key, string>}
+     */
+    private static function read(int $product, array $sent, array $known): array
+    {
+        return [
+            'name' => mb_substr(sanitize_text_field(Stored::text($sent['name'] ?? '')), 0, 200),
+            'email' => mb_substr(sanitize_email(Stored::text($sent['email'] ?? '')), 0, 200),
+            'answers' => Questions::read($product, Stored::list($sent['answers'] ?? null), $known['answers']),
+        ];
+    }
+
+    /** @param array{name: string, email: string, answers: array<array-key, string>} $person */
+    private static function save(int $item, int $number, array $person): void
+    {
+        Tables::run('REPLACE INTO %i (item, number, name, email, answers) VALUES (%d, %d, %s, %s, %s)', Tables::name('attendee'), $item, $number, $person['name'], $person['email'], Stored::text(wp_json_encode($person['answers'])));
+    }
+
+    /** @param array{name: string, email: string, answers: array<array-key, string>} $person */
+    private static function person(int $item, int $number, array $person, Session $session): string
     {
         $field = self::FORM . "[{$item}][{$number}]";
 
         /* translators: 1: a number, 2: a date and time */
-        return '<fieldset><legend>' . esc_html(sprintf(__('Person %1$d, %2$s', 'wp-woo-bookings'), $number + 1, $when)) . '</legend>'
+        return '<fieldset><legend>' . esc_html(sprintf(__('Person %1$d, %2$s', 'wp-woo-bookings'), $number + 1, Words::when($session))) . '</legend>'
             . '<label>' . esc_html__('Name', 'wp-woo-bookings') . " <input type=\"text\" name=\"{$field}[name]\" value=\"" . esc_attr($person['name']) . '" maxlength="200" required></label> '
-            . '<label>' . esc_html__('Email (optional)', 'wp-woo-bookings') . " <input type=\"email\" name=\"{$field}[email]\" value=\"" . esc_attr($person['email']) . '" maxlength="200"></label></fieldset>';
+            . '<label>' . esc_html__('Email (optional)', 'wp-woo-bookings') . " <input type=\"email\" name=\"{$field}[email]\" value=\"" . esc_attr($person['email']) . '" maxlength="200"></label>'
+            . Questions::fields($session->product, $person['answers'], "{$field}[answers]") . '</fieldset>';
     }
 }

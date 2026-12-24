@@ -10,8 +10,9 @@ pay like for any other product. No seat is sold twice. Free, without a paid tier
 - **Private sessions** for a company or a school: nobody sees them without the link, which you find on the page of the session.
 - **Rooms** with a number of people, an address and a time zone. Two classes in one room at the same time share its seats.
 - **Prices for each kind of person**, such as adult and child, and others for a room or a single session.
-- **Who comes**: the buyer gives the names after paying, or later through a link in the email. Nobody has to have an
-  account.
+- **Who comes**: the buyer gives the names after paying, or later through a link in the email. A course can ask more about
+  each person, such as an allergy or a size, and you see whose answers are missing.
+  Everybody can get a letter of their own with the date and the place, without prices. Nobody has to have an account.
 - **Customers help themselves**, if you allow it: move to another date or cancel, until as many hours before as you say.
   A fee for moving, or a higher price on the new date, is paid first: the places there are held meanwhile, and the booking
   only moves once it is paid. When only some of the people move, the order gets a second line for them.

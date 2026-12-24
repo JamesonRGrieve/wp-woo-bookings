@@ -101,7 +101,8 @@
 	text-wrap: balance;
 }
 
-.sessions-people input {
+.sessions-people input,
+.sessions-people select {
 	display: block;
 	box-sizing: border-box;
 	width: 100%;

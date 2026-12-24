@@ -31,7 +31,7 @@ final class AttendeesTest extends ShopTestCase
         self::assertStringContainsString("name=\"sessions_attendees[{$item}][1][name]\" value=\"\"", $page);
 
         self::send($order, [$item => [['name' => 'Ann O\\\'Lee <b>', 'email' => 'ann@example.org'], ['name' => 'Bob', 'email' => 'nobody'], ['name' => 'Eve', 'email' => '']]]);
-        self::assertSame([['name' => "Ann O'Lee", 'email' => 'ann@example.org'], ['name' => 'Bob', 'email' => '']], Attendees::of($order, $this->class), 'nobody comes on a seat that was not booked');
+        self::assertSame([['name' => "Ann O'Lee", 'email' => 'ann@example.org', 'answers' => []], ['name' => 'Bob', 'email' => '', 'answers' => []]], Attendees::of($order, $this->class), 'nobody comes on a seat that was not booked');
         self::assertStringContainsString('value="Ann O&#039;Lee"', self::page($order));
 
         self::send($order, [$item => [1 => ['name' => 'Bill']]]);
@@ -44,7 +44,7 @@ final class AttendeesTest extends ShopTestCase
         self::send($order, [$item => [['name' => 'Eve']]], 'wc_order_guess');
         self::send($order, [987654 => [['name' => 'Eve']]]);
 
-        self::assertSame([['name' => '', 'email' => '']], Attendees::of($order, $this->class));
+        self::assertSame([['name' => '', 'email' => '', 'answers' => []]], Attendees::of($order, $this->class));
     }
 
     public function testWhoWasRefundedDoesNotCome(): void
@@ -70,7 +70,7 @@ final class AttendeesTest extends ShopTestCase
     public function testTheEmailAsksUntilEveryNameIsKnown(): void
     {
         [$order, $item] = $this->order(1);
-        self::assertStringContainsString('#sessions_attendees">Names of the attendees</a>', self::mail($order));
+        self::assertStringContainsString('#sessions_attendees">About the attendees</a>', self::mail($order));
         self::assertStringContainsString('Please tell us who comes: http', self::mail($order, false, true));
         self::assertSame('', self::mail($order, true), 'the shop owner sees it on the page of the session');
 
