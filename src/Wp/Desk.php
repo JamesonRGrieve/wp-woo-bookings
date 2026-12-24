@@ -50,7 +50,14 @@ final class Desk
         $lines = '';
         foreach (self::lines($session) as $id => [$order, $item]) {
             $whom = implode('', array_map(static fn(array $one): string => ", {$one['value']}", Words::whom(Prices::kinds($session->product)[Orders::kind($order, $id)] ?? null)));
-            $lines .= "<option value=\"{$id}\">" . esc_html("{$order->get_order_number()}, {$order->get_formatted_billing_full_name()}{$whom}: " . Ledger::line($id)) . '</option>';
+            $name = "{$order->get_order_number()}, {$order->get_formatted_billing_full_name()}{$whom}: ";
+            $seats = Ledger::line($id);
+            $lines .= "<option value=\"{$id}\">" . esc_html($name . $seats) . '</option>';
+            $known = Attendees::known($id);
+            for ($number = 0; $number < (Split::can($order, $item) ? $seats : 0); ++$number) {
+                /* translators: 1: a name, 2: 1 for the first place of a booking, 2 for the second */
+                $lines .= "<option value=\"{$id}-{$number}\">" . esc_html($name . sprintf(__('only %1$s (place %2$d)', 'wp-woo-bookings'), $known[$number]['name'] ?? '', $number + 1)) . '</option>';
+            }
         }
 
         return $dates === '' || $lines === '' ? '' : '<h2>' . esc_html__('Move a booking to another date', 'wp-woo-bookings') . '</h2><p>'
@@ -65,14 +72,16 @@ final class Desk
     private static function move(): array
     {
         $session = Timetable::session(Stored::number($_POST['session'] ?? 0));
+        $sent = explode('-', Screen::sent('line')); // a line, or one person of it
         $to = $session === null ? null : self::others($session)[Stored::number($_POST['to'] ?? 0)] ?? null;
-        $line = $session === null ? null : self::lines($session)[Stored::number($_POST['line'] ?? 0)] ?? null;
+        $line = $session === null ? null : self::lines($session)[Stored::number($sent[0])] ?? null;
         if ($session === null || $to === null || $line === null) {
             return ['session' => $session->id ?? 0, 'result' => 'wrong'];
         }
         [$order, $item] = $line;
+        $part = Split::off($order, $item, isset($sent[1]) ? [Stored::number($sent[1])] : range(0, Ledger::line($item->get_id()) - 1));
         /* translators: %s: number of an order */
-        $text = Orders::move($item, $session, $to, sprintf(__('Order %s was moved by staff.', 'wp-woo-bookings'), $order->get_order_number()));
+        $text = $part === null ? '' : Orders::move($part, $session, $to, sprintf(__('Order %s was moved by staff.', 'wp-woo-bookings'), $order->get_order_number()));
         if ($text !== '') {
             $order->add_order_note($text, 1, true); // WooCommerce mails it to the customer
         }

@@ -60,8 +60,8 @@ GOAL = r"""
 use Sessions\Meeting;
 use Sessions\Wp\Timetable;
 $old = Timetable::session(%d);
-$soon = new Meeting(time() + 604800, time() + 608400);
-echo Timetable::addSession($old->product, $old->room, [$soon], 2);
+$day = time() + %d * 86400;
+echo Timetable::addSession($old->product, $old->room, [new Meeting($day, $day + 3600)], 2);
 """
 
 # A course that staff confirm first, with two seats.
@@ -85,6 +85,11 @@ echo wp_json_encode([$order->get_status(), $order->get_date_paid() === null, $or
 EXTRA = """
 $lines = wc_get_order(%d)->get_items();
 echo wc_get_order((int) reset($lines)->get_meta('_sessions_move_open'))->get_checkout_payment_url();
+"""
+AMOUNTS = """
+$order = wc_get_order(%d);
+$lines = array_map(static fn($line): float => (float) $line->get_total(), $order->get_items());
+echo wp_json_encode([(float) $order->get_total(), array_sum($lines), $order->get_item_count()]);
 """
 # As the form on the page of the session sends it.
 CONFIRM = """
@@ -130,9 +135,9 @@ class Visitor:
         status, text, _ = self.ask(CHECKOUT, json.dumps(order).encode(), headers)
         return status, text
 
-    def order(self, session: int) -> dict[str, str]:
-        """Buy one seat; what the form to move it needs."""
-        self.choose(session, 1)
+    def order(self, session: int, seats: int = 1) -> dict[str, str]:
+        """Buy seats; what the form to move them needs."""
+        self.choose(session, seats)
         answer = json.loads(self.pay(self.nonce())[1])
         address = urllib.parse.urlsplit(str(answer["payment_result"]["redirect_url"]))
         line = re.search(r'name="sessions_line" value="(\d+)"', self.ask(f"{address.path}?{address.query}")[1])
@@ -239,7 +244,7 @@ class Checks:
     def moves(self) -> None:
         """Five people have booked and all want to move to a session with two seats."""
         old = self.sessions["free"][0]
-        new = int(self.wp("eval", GOAL % old))
+        new = int(self.wp("eval", GOAL % (old, 7)))
         people = self.visitors()[:5]
         bookings = [who.order(old) for who in people]
         pairs = zip(people, bookings, strict=True)
@@ -256,7 +261,7 @@ class Checks:
         self.wp("option", "update", "sessions_move_fee", "15")
         self.run_out()
         old = self.sessions["cart"][0]
-        new = int(self.wp("eval", GOAL % old))
+        new = int(self.wp("eval", GOAL % (old, 7)))
         people = self.visitors()[:3]
         bookings = [who.order(old) for who in people]
         both = list(zip(people, bookings, strict=True))
@@ -277,6 +282,19 @@ class Checks:
         apart = self.wp("eval", "echo wp_json_encode(Sessions\\Wp\\Check::differences());")
         self.check("and every order still has the seats it says", passed=apart == "[]", found=apart)
         self.wp("option", "update", "sessions_move_fee", "")
+
+    def parts(self) -> None:
+        """Somebody with two seats moves one of them, and presses the button twice."""
+        old, new = (int(self.wp("eval", GOAL % (self.sessions["free"][0], day))) for day in (8, 9))
+        who = self.visitors()[0]
+        booking = who.order(old, 2) | {"sessions_who[]": "0"}
+        together([lambda: who.move(booking, new)] * 2)
+        found = [self.booked([old]), self.booked([new])]
+        self.check("one of two people moves, and no seat is made up", passed=found in ([1, 1], [0, 2]), found=found)
+        amounts = json.loads(self.wp("eval", AMOUNTS % int(booking["order"])))
+        self.check("the order costs what it did", passed=amounts == [240, 240, 2], found=amounts)
+        apart = self.wp("eval", "echo wp_json_encode(Sessions\\Wp\\Check::differences());")
+        self.check("and has the seats it says", passed=apart == "[]", found=apart)
 
     def requests(self) -> None:
         """Three people want one of two seats that staff confirm first."""
@@ -321,6 +339,7 @@ def main() -> int:
     checks.page()
     checks.moves()
     checks.fees()
+    checks.parts()
     checks.requests()
     checks.log()
     print(f"{checks.failed} failed")

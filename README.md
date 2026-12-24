@@ -13,7 +13,7 @@ pay like for any other product. No seat is sold twice. Free, without a paid tier
   account.
 - **Customers help themselves**, if you allow it: move to another date or cancel, until as many hours before as you say.
   A fee for moving, or a higher price on the new date, is paid first: the places there are held meanwhile, and the booking
-  only moves once it is paid.
+  only moves once it is paid. When only some of the people move, the order gets a second line for them.
 - **Bookings that you confirm first**, for the products you choose. The places are kept at once; the customer gets a link to
   pay when you say yes, and pays nothing when you say no.
 - **Reminders** by email the day before, to the buyer and to everybody who comes, with a file for their calendar.
@@ -61,7 +61,8 @@ Leave that page out of the cache to spare them that.
 
 - Refund by itself. When a customer cancels, you get an email and decide.
 - Send money back when a new date is cheaper: the email tells you the difference. When staff move a booking, the order keeps
-  its amount, and you change it yourself. A booking always moves with all its seats.
+  its amount, and you change it yourself.
+- Split a booking after a part of it was refunded: it then moves as a whole.
 - Rentals by the day or night, Google Calendar and deposits.
 
 ## For developers

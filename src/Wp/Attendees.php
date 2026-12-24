@@ -116,6 +116,25 @@ final class Attendees
         Tables::run('DELETE FROM %i WHERE item = %d', Tables::name('attendee'), $item);
     }
 
+    /**
+     * Some of the people of a line go to another one. In both they are counted from 0 again.
+     *
+     * @param list<int> $numbers
+     */
+    public static function part(int $from, int $to, array $numbers, int $seats): void
+    {
+        $known = self::known($from);
+        self::forgetLine($from);
+        $next = [$from => 0, $to => 0];
+        for ($number = 0; $number < $seats; ++$number) {
+            $line = in_array($number, $numbers, true) ? $to : $from;
+            if (isset($known[$number])) {
+                self::save($line, $next[$line], $known[$number]);
+            }
+            ++$next[$line];
+        }
+    }
+
     private static function missing(\WC_Order $order): bool
     {
         foreach (array_keys(Orders::seats($order)) as $session) {
@@ -134,7 +153,7 @@ final class Attendees
     }
 
     /** @return array<int, array{name: string, email: string}> by their number in the line */
-    private static function known(int $item): array
+    public static function known(int $item): array
     {
         $people = [];
         foreach (Tables::rows('SELECT * FROM %i WHERE item = %d', Tables::name('attendee'), $item) as $row) {

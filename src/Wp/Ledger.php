@@ -240,6 +240,26 @@ final class Ledger
     }
 
     /**
+     * Gives some of the seats of a line to a new line for the same session. Nobody else can change them meanwhile.
+     *
+     * @param \Closure(int): int $line makes it, knowing how many seats there are now, and says its id
+     *
+     * @throws \RuntimeException when the line has no seats any more, or the new one could not be made
+     */
+    public static function split(int $item, int $seats, \Closure $line): int
+    {
+        $rows = Tables::rows('SELECT session FROM %i WHERE item = %d', Tables::name('booking'), $item);
+
+        return self::change(Stored::number($rows[0]['session'] ?? 0), static function () use ($item, $seats, $line): int {
+            $new = $line(self::sum(Tables::rows('SELECT seats FROM %i WHERE item = %d FOR UPDATE', Tables::name('booking'), $item)));
+            Tables::run('INSERT INTO %i (item, order_id, session, seats, reminded) SELECT %d, order_id, session, %d, reminded FROM %i WHERE item = %d', Tables::name('booking'), $new, $seats, Tables::name('booking'), $item);
+            Tables::run('UPDATE %i SET seats = seats - %d WHERE item = %d', Tables::name('booking'), $seats, $item);
+
+            return $new;
+        });
+    }
+
+    /**
      * The seats booked for one line of an order.
      *
      * @phpstan-impure
@@ -271,14 +291,18 @@ final class Ledger
     /**
      * The database may give up one of two that wait for each other; that one is tried again from the start.
      *
-     * @param \Closure(Session): ?Seats $change
+     * @template T
+     *
+     * @param \Closure(Session): T $change
+     *
+     * @return T
      */
-    private static function change(int $id, \Closure $change): ?Seats
+    private static function change(int $id, \Closure $change): mixed
     {
         for ($try = 1; ; ++$try) {
             $room = Timetable::session($id)->room ?? throw new \RuntimeException("There is no session {$id}.");
             try {
-                return Tables::together(static function () use ($id, $room, $change): ?Seats {
+                return Tables::together(static function () use ($id, $room, $change): mixed {
                     Tables::rows('SELECT id FROM %i WHERE id = %d FOR UPDATE', Tables::name('room'), $room);
                     $session = Timetable::session($id, true);
                     if ($session?->room !== $room) {

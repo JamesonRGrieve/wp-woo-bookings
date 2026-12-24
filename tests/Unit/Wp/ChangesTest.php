@@ -11,6 +11,7 @@ use Sessions\Stored;
 use Sessions\Wp\Attendees;
 use Sessions\Wp\Changes;
 use Sessions\Wp\Charge;
+use Sessions\Wp\Check;
 use Sessions\Wp\Ledger;
 use Sessions\Wp\Prices;
 use Sessions\Wp\Rules;
@@ -100,7 +101,7 @@ final class ChangesTest extends ShopTestCase
         $mug = Timetable::addSession(self::product('Mug'), $this->room, [self::soon(20)]);
         $begun = Timetable::addSession($this->product, $this->room, [new Meeting(time() - 60, time() + 3600)]);
         Ledger::hold('bob', $this->later, 4, 900);
-        self::assertStringNotContainsString('<option value="' . $this->later, self::page($order));
+        self::assertStringContainsString('Hall, only 2 left</option>', self::page($order));
         foreach ([$this->later, $this->class, $mug, $begun, 987654, 0] as $to) {
             self::send($order, $item, $to);
             self::assertStringContainsString('nothing was changed', self::said());
@@ -126,12 +127,87 @@ final class ChangesTest extends ShopTestCase
         self::assertSame([$order->get_id() => 2], Ledger::orders($this->later));
     }
 
+    public function testOnlySomeOfThemMove(): void
+    {
+        [$order, $item] = $this->order(3);
+        $this->names($item);
+        $line = self::line($order, $item);
+        $line->set_total('25');
+        $line->set_taxes(['total' => [7 => '1.00'], 'subtotal' => [7 => '1.20']]);
+        $line->update_meta_data('_reduced_stock', '3');
+        $line->update_meta_data('other', ['a' => 'b']);
+        $line->save();
+        self::assertMatchesRegularExpression('/value="1" checked> Cy</', self::page($order));
+
+        self::send($order, $item, $this->later, null, ['', '1']);
+        self::assertStringContainsString('First aid × 1 was moved from', self::page($order));
+        $order = self::again($order);
+        self::assertSame([[$order->get_id() => 2], [$order->get_id() => 1]], [Ledger::orders($this->class), Ledger::orders($this->later)]);
+        $new = (int) array_key_last($order->get_items());
+        self::assertSame([['Bo', 'Di'], ['Cy']], [array_column(Attendees::known($item), 'name'), array_column(Attendees::known($new), 'name')]);
+        [$old, $new] = [self::line($order, $item), self::line($order, $new)];
+        self::assertSame([2, 1], [$old->get_quantity(), $new->get_quantity()]);
+        self::assertSame([16.67, 8.33, 20.0, 10.0], array_map(floatval(...), [$old->get_total(), $new->get_total(), $old->get_subtotal(), $new->get_subtotal()]));
+        self::assertSame([0.67, 0.33], array_map(floatval(...), [$old->get_total_tax(), $new->get_total_tax()]));
+        self::assertSame(['2', '1', ['a' => 'b']], [$old->get_meta('_reduced_stock'), $new->get_meta('_reduced_stock'), $new->get_meta('other')]);
+        self::assertSame([], Check::differences());
+    }
+
+    public function testNobodyMoves(): void
+    {
+        [$order, $item] = $this->order(2);
+        self::send($order, $item, $this->later, null, ['', '7']);
+        self::assertStringContainsString('choose who moves', self::said());
+        self::assertSame([$order->get_id() => 2], Ledger::orders($this->class));
+    }
+
+    public function testSomeOfThemPayToMove(): void
+    {
+        Rules::set(Rules::FEE, '4');
+        [$order, $item] = $this->order(3);
+        $this->names($item);
+        self::send($order, $item, $this->later, null, ['0', '2']);
+        $extra = $this->extra($order, $item);
+        self::assertSame([4.0, 4], [(float) $extra->get_total(), self::left($this->later)], 'one fee, two places held');
+        $extra->payment_complete();
+        self::assertSame([[$order->get_id() => 1], [$order->get_id() => 2]], [Ledger::orders($this->class), Ledger::orders($this->later)]);
+        self::assertSame(['Cy'], array_column(Attendees::known($item), 'name'));
+        self::assertSame([], Check::differences());
+    }
+
+    public function testAfterARefundTheyMoveTogether(): void
+    {
+        [$order, $item] = $this->order(3);
+        wc_create_refund(['order_id' => $order->get_id(), 'amount' => '10', 'line_items' => [$item => ['qty' => 1, 'refund_total' => 10]]]);
+        self::assertStringNotContainsString('Who moves?', self::page($order));
+        self::send($order, $item, $this->later, null, ['0']);
+        self::assertStringContainsString('nothing was changed', self::said());
+        self::send($order, $item, $this->later);
+        self::assertSame([[], [$order->get_id() => 2]], [Ledger::orders($this->class), Ledger::orders($this->later)]);
+    }
+
+    public function testTwoChangesInTheSameMoment(): void
+    {
+        [$order, $item] = $this->order(3);
+        $other = static function (mixed $query) use ($item): string {
+            $query = Stored::text($query);
+
+            return str_starts_with($query, 'SELECT seats') && str_contains($query, "item = {$item} FOR UPDATE") ? 'SELECT 2 AS seats' : $query;
+        };
+        add_filter('query', $other);
+        self::send($order, $item, $this->later, null, ['0']);
+        remove_filter('query', $other);
+        self::assertStringContainsString('nothing was changed', self::said());
+        self::assertCount(1, self::again($order)->get_items());
+        self::assertSame(3, self::line(self::again($order), $item)->get_quantity());
+    }
+
     public function testADateThatCostsLess(): void
     {
         Rules::set(Rules::PRICES, '1');
         Prices::set($this->product, 0, $this->later, 0, '7.50');
         [$order, $item] = $this->order(2);
-        self::assertStringContainsString('Hall, $5.00 less</option>', self::page($order));
+        self::assertStringContainsString('Hall, $2.50 less for each</option>', self::page($order));
         self::send($order, $item, $this->later);
         self::assertSame([$order->get_id() => 2], Ledger::orders($this->later));
         self::assertStringContainsString('was moved from', self::page($order));
@@ -144,7 +220,8 @@ final class ChangesTest extends ShopTestCase
         Rules::set(Rules::FEE, '4');
         Prices::set($this->product, 0, $this->later, 0, '12.50');
         [$order, $item] = $this->order(2);
-        self::assertStringContainsString('Hall, $9.00 to pay</option>', self::page($order));
+        self::assertStringContainsString('Hall, $2.50 more for each</option>', self::page($order));
+        self::assertStringContainsString('Moving costs $4.00', self::page($order));
         self::send($order, $item, $this->later);
         $extra = $this->extra($order, $item);
         self::assertStringContainsString($extra->get_order_key(), $this->target);
@@ -344,9 +421,7 @@ final class ChangesTest extends ShopTestCase
     /** The order that has to be paid before a line moves. */
     private function extra(\WC_Order $order, int $item): \WC_Order
     {
-        $line = self::again($order)->get_item($item);
-        self::assertInstanceOf(\WC_Order_Item_Product::class, $line);
-        $extra = wc_get_order(Stored::number($line->get_meta(Charge::OPEN)));
+        $extra = wc_get_order(Stored::number(self::line(self::again($order), $item)->get_meta(Charge::OPEN)));
         self::assertInstanceOf(\WC_Order::class, $extra);
 
         return $extra;
@@ -366,6 +441,21 @@ final class ChangesTest extends ShopTestCase
         return [$order, (int) array_key_first($order->get_items())];
     }
 
+    private static function line(\WC_Order $order, int $item): \WC_Order_Item_Product
+    {
+        $line = $order->get_item($item);
+        self::assertInstanceOf(\WC_Order_Item_Product::class, $line);
+
+        return $line;
+    }
+
+    private function names(int $item): void
+    {
+        foreach (['Bo', 'Cy', 'Di'] as $number => $name) {
+            Tables::run('REPLACE INTO %i (item, number, name, email) VALUES (%d, %d, %s, %s)', Tables::name('attendee'), $item, $number, $name, '');
+        }
+    }
+
     private static function again(\WC_Order $order): \WC_Order
     {
         $order = wc_get_order($order->get_id());
@@ -374,9 +464,10 @@ final class ChangesTest extends ShopTestCase
         return $order;
     }
 
-    private static function send(\WC_Order $order, int $item, ?int $to = null, ?string $key = null): void
+    /** @param ?list<string> $who */
+    private static function send(\WC_Order $order, int $item, ?int $to = null, ?string $key = null, ?array $who = null): void
     {
-        $_POST = ['order' => (string) $order->get_id(), 'key' => $key ?? $order->get_order_key(), 'sessions_line' => (string) $item] + ($to === null ? [] : ['sessions_to' => (string) $to]);
+        $_POST = ['order' => (string) $order->get_id(), 'key' => $key ?? $order->get_order_key(), 'sessions_line' => (string) $item] + ($to === null ? [] : ['sessions_to' => (string) $to]) + ($who === null ? [] : ['sessions_who' => $who]);
         do_action('wp_loaded');
         $_POST = [];
     }

@@ -19,6 +19,7 @@ final class Changes
     private const PLACE = 'sessions_changes';
     private const LINE = 'sessions_line';
     private const TO = 'sessions_to';
+    private const WHO = 'sessions_who';
 
     /** The dates to choose from are those of the next year. */
     public const AHEAD = 31536000;
@@ -86,13 +87,22 @@ final class Changes
     /** @return string where to pay for it first, if anything is due */
     private static function move(\WC_Order $order, \WC_Order_Item_Product $item, Session $from, int $to): string
     {
-        [$session, $due] = self::others($order, $item->get_id(), $from)[$to] ?? [null, 0.0];
-        $goto = $session !== null && $due > 0.0 ? Charge::ask($order, $item, $from, $session, $due) : '';
+        $seats = Ledger::line($item->get_id());
+        $sent = isset($_POST[self::WHO]) ? Stored::list($_POST[self::WHO]) : range(0, $seats - 1); // a single place has nothing to choose
+        $people = array_values(array_filter(range(0, $seats - 1), static fn(int $number): bool => in_array((string) $number, array_map(Stored::text(...), $sent), true)));
+        if ($people === []) {
+            wc_add_notice(__('Please choose who moves.', 'wp-woo-bookings'), 'error');
+
+            return '';
+        }
+        [$session, $due] = self::others($order, $item->get_id(), $from, count($people))[$to] ?? [null, 0.0];
+        $goto = $session !== null && $due > 0.0 ? Charge::ask($order, $item, $from, $session, $due, $people) : '';
         if ($goto !== '') {
             return $goto;
         }
+        $part = $session === null || $due > 0.0 ? null : Split::off($order, $item, $people);
         /* translators: %s: number of an order */
-        $text = $session === null || $due > 0.0 ? '' : Orders::move($item, $from, $session, sprintf(__('Order %s was moved by the customer.', 'wp-woo-bookings'), $order->get_order_number()));
+        $text = $session === null || $part === null ? '' : Orders::move($part, $from, $session, sprintf(__('Order %s was moved by the customer.', 'wp-woo-bookings'), $order->get_order_number()));
         if ($text === '') {
             wc_add_notice(__('There are not enough places left on that date, so nothing was changed. Please choose another one.', 'wp-woo-bookings'), 'error');
 
@@ -151,8 +161,11 @@ final class Changes
     private static function form(\WC_Order $order, int $item, Session $session): string
     {
         $head = '<form method="post"><input type="hidden" name="order" value="' . $order->get_id() . '"><input type="hidden" name="key" value="' . esc_attr($order->get_order_key()) . '"><input type="hidden" name="' . self::LINE . "\" value=\"{$item}\">";
-        $dates = Rules::may(Rules::MOVE, $session) ? self::choices($session, self::others($order, $item, $session)) : '';
-        $html = $dates === '' ? '' : $head . '<p><label>' . esc_html__('Another date', 'wp-woo-bookings') . ' <select name="' . self::TO . "\" required><option value=\"\"></option>{$dates}</select></label> " . self::button(__('Move', 'wp-woo-bookings')) . '</p></form>';
+        $line = $order->get_item($item);
+        $seats = Ledger::line($item);
+        $apart = $line instanceof \WC_Order_Item_Product && Split::can($order, $line);
+        $dates = Rules::may(Rules::MOVE, $session) ? self::choices($session, self::others($order, $item, $session, $apart ? 1 : $seats), $apart ? $seats : 0) : '';
+        $html = $dates === '' ? '' : $head . ($apart ? self::people($item, $seats) . self::fee($session) : '') . '<p><label>' . esc_html__('Another date', 'wp-woo-bookings') . ' <select name="' . self::TO . "\" required><option value=\"\"></option>{$dates}</select></label> " . self::button(__('Move', 'wp-woo-bookings')) . '</p></form>';
         // Two steps, so that nobody cancels by accident.
         $html .= Rules::may(Rules::CANCEL, $session) ? '<details><summary>' . esc_html__('Cancel this booking', 'wp-woo-bookings') . "</summary>{$head}<p>" . esc_html__('Your places go to somebody else. We will contact you about a refund if one is due.', 'wp-woo-bookings') . '</p><p>' . self::button(__('Yes, cancel it', 'wp-woo-bookings')) . '</p></form></details>' : '';
 
@@ -160,13 +173,42 @@ final class Changes
         return $html === '' ? '' : '<h2>' . esc_html(sprintf(__('Change your booking of %s', 'wp-woo-bookings'), Words::when($session))) . "</h2>{$html}";
     }
 
-    /** @param array<int, array{Session, float}> $others */
-    private static function choices(Session $session, array $others): string
+    /** Who moves; everybody, unless the customer says otherwise. */
+    private static function people(int $item, int $seats): string
+    {
+        $known = Attendees::known($item);
+        $boxes = '<input type="hidden" name="' . self::WHO . '[]" value="">'; // or nobody would look like everybody
+        for ($number = 0; $number < $seats; ++$number) {
+            $name = $known[$number]['name'] ?? '';
+            /* translators: %d: 1 for the first place of a booking, 2 for the second */
+            $boxes .= '<label><input type="checkbox" name="' . self::WHO . "[]\" value=\"{$number}\" checked> " . esc_html($name === '' ? sprintf(__('Place %d', 'wp-woo-bookings'), $number + 1) : $name) . '</label> ';
+        }
+
+        return '<fieldset><legend>' . esc_html__('Who moves?', 'wp-woo-bookings') . "</legend>{$boxes}</fieldset>";
+    }
+
+    private static function fee(Session $session): string
+    {
+        $fee = Rules::fee($session);
+
+        /* translators: %s: an amount of money */
+        return $fee > 0.0 ? '<p>' . esc_html(sprintf(__('Moving costs %s, for one or for all of you together.', 'wp-woo-bookings'), self::money($session, $fee))) . '</p>' : '';
+    }
+
+    /**
+     * @param array<int, array{Session, float, int}> $others
+     * @param int $seats how many could move one by one, else 0; then the amounts are for each of them, without the fee
+     */
+    private static function choices(Session $session, array $others, int $seats): string
     {
         $notes = [];
-        foreach ($others as $id => [, $due]) {
+        foreach ($others as $id => [, $due, $left]) {
+            $due = $seats === 0 ? $due : round($due - Rules::fee($session), wc_get_price_decimals());
             /* translators: %s: an amount of money */
-            $notes[$id] = $due === 0.0 ? '' : ', ' . sprintf($due > 0.0 ? __('%s to pay', 'wp-woo-bookings') : __('%s less', 'wp-woo-bookings'), self::money($session, abs($due)));
+            $words = $seats === 0 ? [__('%s to pay', 'wp-woo-bookings'), __('%s less', 'wp-woo-bookings')] : [__('%s more for each', 'wp-woo-bookings'), __('%s less for each', 'wp-woo-bookings')];
+            $notes[$id] = $due === 0.0 ? '' : ', ' . sprintf($words[$due > 0.0 ? 0 : 1], self::money($session, abs($due)));
+            /* translators: %d: number of places */
+            $notes[$id] .= $left < $seats ? ', ' . sprintf(__('only %d left', 'wp-woo-bookings'), $left) : '';
         }
 
         return self::dates(array_map(static fn(array $other): Session => $other[0], $others), $notes);
@@ -183,15 +225,16 @@ final class Changes
 
     /**
      * The other dates of the same product with enough places, and what moving there costs; less than nothing when that date
-     * is cheaper. Somebody who hasn't paid yet can only move where nothing has to be paid.
+     * is cheaper, and the places left. Somebody who hasn't paid yet can only move where nothing has to be paid.
      *
-     * @return array<int, array{Session, float}> by id
+     * @param int $seats how many move
+     *
+     * @return array<int, array{Session, float, int}> by id
      */
-    private static function others(\WC_Order $order, int $item, Session $session): array
+    private static function others(\WC_Order $order, int $item, Session $session, int $seats): array
     {
         $others = array_values(array_filter(Timetable::between(time(), time() + self::AHEAD, $session->product), static fn(Session $other): bool => $other->id !== $session->id && Rules::open($other)));
         $left = Ledger::all($others);
-        $seats = Ledger::line($item);
         $kind = Orders::kind($order, $item);
         $price = Prices::of($session)[$kind]->price ?? null;
         $prices = Prices::all($others);
@@ -200,12 +243,13 @@ final class Changes
         $dates = [];
         foreach ($others as $other) {
             $new = $prices[$other->id][$kind]->price ?? null;
-            if ($price === null || $new === null || ($left[$other->id]->left ?? 0) < $seats || ($new !== $price && Rules::get(Rules::PRICES) !== '1')) {
+            $free = $left[$other->id]->left ?? 0;
+            if ($price === null || $new === null || $free < $seats || ($new !== $price && Rules::get(Rules::PRICES) !== '1')) {
                 continue;
             }
             $due = round(((float) $new - (float) $price) * $seats + $fee, wc_get_price_decimals());
             if ($charge || $due === 0.0) {
-                $dates[$other->id] = [$other, $due];
+                $dates[$other->id] = [$other, $due, $free];
             }
         }
 

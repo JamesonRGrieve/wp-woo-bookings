@@ -116,8 +116,8 @@ final class Orders
         History::note($from->id, $history);
         History::note($to->id, $history);
 
-        /* translators: 1: name of a course, 2: a date and time, 3: a date and time */
-        return sprintf(__('%1$s was moved from %2$s to %3$s.', 'wp-woo-bookings'), $item->get_name(), Words::when($from), Words::when($to));
+        /* translators: 1: name of a course and number of places, 2: a date and time, 3: a date and time */
+        return sprintf(__('%1$s was moved from %2$s to %3$s.', 'wp-woo-bookings'), $item->get_name() . ' × ' . Ledger::line($item->get_id()), Words::when($from), Words::when($to));
     }
 
     /** The line stays, with the date it was for, but it has no seats any more, whatever happens to the order. */

@@ -22,6 +22,7 @@ final class Charge
     private const LINE = '_sessions_move_line';
     private const FROM = '_sessions_move_from';
     private const TO = '_sessions_move_to';
+    private const PEOPLE = '_sessions_move_people';
     private const DONE = '_sessions_move_done';
 
     public static function register(): void
@@ -31,21 +32,25 @@ final class Charge
         add_action('woocommerce_order_status_changed', self::paid(...), 20, 4);
     }
 
-    /** @return string where to pay, or nothing when there are not enough places */
-    public static function ask(\WC_Order $order, \WC_Order_Item_Product $item, Session $from, Session $to, float $due): string
+    /**
+     * @param list<int> $people who moves, by their numbers in the line
+     *
+     * @return string where to pay, or nothing when there are not enough places
+     */
+    public static function ask(\WC_Order $order, \WC_Order_Item_Product $item, Session $from, Session $to, float $due, array $people): string
     {
         $extra = new \WC_Order();
         $extra->set_created_via('sessions');
         $extra->set_currency($order->get_currency());
         $extra->set_customer_id($order->get_customer_id());
         $extra->set_address($order->get_address(), 'billing');
-        foreach ([self::ORDER => $order->get_id(), self::LINE => $item->get_id(), self::FROM => $from->id, self::TO => $to->id] as $name => $value) {
+        foreach ([self::ORDER => $order->get_id(), self::LINE => $item->get_id(), self::FROM => $from->id, self::TO => $to->id, self::PEOPLE => implode(',', $people)] as $name => $value) {
             $extra->update_meta_data($name, (string) $value);
         }
         $product = wc_get_product($to->product);
         $fee = new \WC_Order_Item_Fee();
-        /* translators: 1: name of a course, 2: number of an order, 3: a date and time */
-        $fee->set_name(sprintf(__('Moving %1$s of order %2$s to %3$s', 'wp-woo-bookings'), $item->get_name(), $order->get_order_number(), Words::when($to)));
+        /* translators: 1: name of a course and number of places, 2: number of an order, 3: a date and time */
+        $fee->set_name(sprintf(__('Moving %1$s of order %2$s to %3$s', 'wp-woo-bookings'), $item->get_name() . ' × ' . count($people), $order->get_order_number(), Words::when($to)));
         if ($product instanceof \WC_Product) {
             $fee->set_tax_status($product->get_tax_status());
             $fee->set_tax_class($product->get_tax_class());
@@ -53,7 +58,7 @@ final class Charge
         }
         $extra->add_item($fee);
         $extra->calculate_totals();
-        if (!self::keep($extra, $item, $to)) {
+        if (!self::keep($extra, $to)) {
             $extra->delete(true);
 
             return '';
@@ -79,9 +84,8 @@ final class Charge
         if (!$extra instanceof \WC_Order || $extra->get_meta(self::TO) === '') {
             return;
         }
-        $item = self::item($extra);
         $to = self::to($extra);
-        if ($item === null || $to === null || $to->start() <= time() || !self::keep($extra, $item, $to)) {
+        if (self::item($extra) === null || $to === null || $to->start() <= time() || !self::keep($extra, $to)) {
             wc_add_notice(__('Your booking can no longer be moved to that date. Nothing was charged, and your booking stays as it is.', 'wp-woo-bookings'), 'error');
         }
     }
@@ -99,7 +103,8 @@ final class Charge
         $to = self::to($extra);
         /* translators: 1: number of an order, 2: number of another order */
         $history = sprintf(__('Order %1$s was moved by the customer, who paid order %2$s for it.', 'wp-woo-bookings'), $order?->get_order_number() ?? '', $extra->get_order_number());
-        $text = $order === null || $item === null || $from === null || $to === null ? '' : Orders::move($item, $from, $to, $history, self::owner($extra));
+        $part = $order === null || $item === null || $from === null || $to === null ? null : Split::off($order, $item, self::people($extra));
+        $text = $part === null || $from === null || $to === null ? '' : Orders::move($part, $from, $to, $history, self::owner($extra));
         if ($order !== null && $text !== '') {
             Changes::tell($order, $text, __('A customer moved a booking', 'wp-woo-bookings'), $history);
 
@@ -112,15 +117,21 @@ final class Charge
     }
 
     /** Holds the places on the new date for as long as the payment may take. */
-    private static function keep(\WC_Order $extra, \WC_Order_Item_Product $item, Session $to): bool
+    private static function keep(\WC_Order $extra, Session $to): bool
     {
         $seconds = Cart::patience(true);
-        $held = Orders::try(static fn(): bool => Ledger::hold(self::owner($extra), $to->id, Ledger::line($item->get_id()), $seconds, $extra->get_id()) === null);
+        $held = Orders::try(static fn(): bool => Ledger::hold(self::owner($extra), $to->id, count(self::people($extra)), $seconds, $extra->get_id()) === null);
         if ($held) {
             as_schedule_single_action(time() + $seconds + 1, Orders::LATE, [$extra->get_id()], 'sessions');
         }
 
         return $held;
+    }
+
+    /** @return list<int> who moves, by their numbers in the line */
+    private static function people(\WC_Order $extra): array
+    {
+        return array_map(Stored::number(...), explode(',', Stored::text($extra->get_meta(self::PEOPLE))));
     }
 
     private static function owner(\WC_Order $extra): string
@@ -140,12 +151,12 @@ final class Charge
         return $order instanceof \WC_Order ? $order : null;
     }
 
-    /** The line to move, as long as it is still booked for the date it was then. */
+    /** The line to move, as long as it is still booked for the date it was then, and has these people. */
     private static function item(\WC_Order $extra): ?\WC_Order_Item_Product
     {
         $item = self::order($extra)?->get_item(Stored::number($extra->get_meta(self::LINE)));
         $same = $item instanceof \WC_Order_Item_Product && Stored::text($item->get_meta(Orders::SESSION)) === Stored::text($extra->get_meta(self::FROM));
 
-        return $same && Ledger::line($item->get_id()) > 0 ? $item : null;
+        return $same && Ledger::line($item->get_id()) > max(self::people($extra)) ? $item : null;
     }
 }
