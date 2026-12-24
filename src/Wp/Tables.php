@@ -8,10 +8,10 @@ namespace Sessions\Wp;
 
 use Sessions\Stored;
 
-/** The plugin's own tables. Times are seconds since 1970. */
+/** The plugin's own tables. Times are seconds since 1970; `clock` is what the clock of the room says when a meeting starts. */
 final class Tables
 {
-    private const VERSION = '3';
+    private const VERSION = '4';
     private const OPTION = 'sessions_tables_version';
 
     /** Also runs after an update, when nothing activates the plugin again. */
@@ -39,6 +39,7 @@ final class Tables
             'meeting' => 'session bigint(20) unsigned NOT NULL,
                 start_at bigint(20) unsigned NOT NULL,
                 end_at bigint(20) unsigned NOT NULL,
+                clock varchar(16) NOT NULL DEFAULT \'\',
                 PRIMARY KEY  (session, start_at),
                 KEY start_at (start_at)',
             'hold' => 'owner varchar(64) NOT NULL,

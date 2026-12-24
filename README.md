@@ -42,6 +42,10 @@ Click a product in *Bookings* to give it prices for each kind of person or room.
 seats, its own prices, who booked, who comes, and forms to book for somebody and to move a booking. At the bottom of *Bookings* you say how early
 and how late customers can book, move and cancel.
 
+Times are those on the clock of the room. When a country changes its rules for summer time, a class at 9 stays at 9, within
+an hour after your server has the new rules; calendar files that people saved before can't change. A shop that runs on several servers
+needs the same time zone data on all of them.
+
 A product with sessions can't be bought without a date any more. A session that somebody booked can't be removed; move or
 cancel those orders first.
 

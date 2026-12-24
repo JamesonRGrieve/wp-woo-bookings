@@ -19,5 +19,7 @@ AGPL-3.0-or-later WordPress plugin that sells seats in sessions through WooComme
 - A hold has a time and stops counting by itself. Nothing may depend on a cleanup, and a cleanup may never touch a booking.
 - Nothing is for sale unless there is a session for it. There are no opening rules with priorities.
 - Seat numbers are never cached between requests.
-- Times are stored in seconds since 1970; a time zone is only for showing.
+- Times are stored in seconds since 1970, and everything counts with those. `meeting.clock` is the time on the wall that was
+  planned; `Clocks` moves the seconds when a country changes its rules (Alberta did in 2026). Tests that name an offset use a
+  zone whose rules are old, and never depend on the newest time zone data.
 - Version stays 0.0.1 until a public release.

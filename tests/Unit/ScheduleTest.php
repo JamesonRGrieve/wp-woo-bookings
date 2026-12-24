@@ -16,16 +16,16 @@ final class ScheduleTest extends TestCase
     public function testNineStaysNineWhenTheClocksChange(): void
     {
         self::assertSame(
-            ['2027-03-06 09:00 MST', '2027-03-08 09:00 MST', '2027-03-13 09:00 MST', '2027-03-20 09:00 MDT', '2027-03-22 09:00 MDT'],
+            ['2027-03-06 09:00 EST', '2027-03-08 09:00 EST', '2027-03-13 09:00 EST', '2027-03-20 09:00 EDT', '2027-03-22 09:00 EDT'],
             self::starts(new Schedule([1, 6], '09:00', 180, '2027-03-06', '2027-03-22', except: ['2027-03-15'])),
         );
-        self::assertSame(['2027-03-14 03:30 MDT'], self::starts(new Schedule([7], '02:30', 60, '2027-03-14', '2027-03-14')), 'this time is skipped that night');
+        self::assertSame(['2027-03-14 03:30 EDT'], self::starts(new Schedule([7], '02:30', 60, '2027-03-14', '2027-03-14')), 'this time is skipped that night');
         self::assertSame(['2026-04-24 09:00 EEST'], self::starts(new Schedule([5], '09:00', 60, '2026-04-24', '2026-04-24'), 'Africa/Cairo'), 'there is no midnight that day');
     }
 
     public function testEverySecondWeek(): void
     {
-        self::assertSame(['2027-01-19 09:00 MST', '2027-02-02 09:00 MST'], self::starts(new Schedule([2], '09:00', 60, '2027-01-07', '2027-02-10', 2)));
+        self::assertSame(['2027-01-19 09:00 EST', '2027-02-02 09:00 EST'], self::starts(new Schedule([2], '09:00', 60, '2027-01-07', '2027-02-10', 2)));
     }
 
     public function testItsLength(): void
@@ -56,7 +56,7 @@ final class ScheduleTest extends TestCase
     }
 
     /** @return list<string> */
-    private static function starts(Schedule $schedule, string $place = 'America/Edmonton'): array
+    private static function starts(Schedule $schedule, string $place = 'America/New_York'): array
     {
         $zone = new \DateTimeZone($place);
 
