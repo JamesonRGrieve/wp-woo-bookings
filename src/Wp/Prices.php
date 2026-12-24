@@ -58,7 +58,8 @@ final class Prices
         foreach ($sessions as $session) {
             $offers[$session->id] = [];
             $here = ($given["{$session->product}|0|{$session->id}"] ?? []) + ($given["{$session->product}|{$session->room}|0"] ?? []);
-            foreach ($kinds[$session->product] ?? [new Kind(0, '', self::usual($session->product))] as $kind) {
+            $kinds[$session->product] ??= [new Kind(0, '', self::usual($session->product))]; // looked up once
+            foreach ($kinds[$session->product] as $kind) {
                 $price = $here[$kind->id] ?? $kind->price;
                 if ($price !== '' && $price !== self::NOT) {
                     $offers[$session->id][$kind->id] = new Kind($kind->id, $kind->name, $price);
