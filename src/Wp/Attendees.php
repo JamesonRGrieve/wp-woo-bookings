@@ -81,7 +81,10 @@ final class Attendees
         }
         foreach (Orders::seats($order) as $id => $items) {
             $session = Timetable::session($id);
-            foreach ($session === null ? [] : $items as $item => $seats) {
+            if ($session === null) {
+                continue;
+            }
+            foreach ($items as $item => $seats) {
                 $known = self::known($item);
                 $people = Stored::list($sent[$item] ?? null);
                 for ($number = 0; $number < $seats; ++$number) {

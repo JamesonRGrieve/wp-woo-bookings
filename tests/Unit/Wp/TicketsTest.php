@@ -8,6 +8,7 @@ namespace Sessions\Tests\Unit\Wp;
 
 use Sessions\Meeting;
 use Sessions\Stored;
+use Sessions\Wp\Attendees;
 use Sessions\Wp\Reminders;
 use Sessions\Wp\Rules;
 use Sessions\Wp\Tables;
@@ -51,6 +52,7 @@ final class TicketsTest extends ShopTestCase
         add_filter('wp_redirect', '__return_false');
         array_map(remove_all_actions(...), ['admin_menu', 'toplevel_page_sessions', 'admin_post_sessions_rules']);
         Rules::set(Rules::TICKETS, '');
+        Rules::set(Rules::GREET, '');
         wp_set_current_user(0);
         $_GET = [];
         $_POST = [];
@@ -105,6 +107,33 @@ final class TicketsTest extends ShopTestCase
         $this->send('sessions_arrive', ['here' => $code, 'back' => 'ticket']);
         self::assertStringContainsString("ticket={$code}", $this->target);
         self::assertSame([], Tables::rows('SELECT * FROM %i', Tables::name('arrival')));
+    }
+
+    public function testNotBeforeStaffSaidYesAndItWasPaid(): void
+    {
+        Rules::set(Rules::GREET, '1');
+        $soon = Timetable::addSession($this->product, $this->room, [new Meeting(time() + 7200, time() + 10800)]);
+        [$order, $item] = $this->order($soon, 1);
+        $code = self::codes($order)[0];
+        $order->update_meta_data('_sessions_waits', 'yes');
+        $order->update_status('on-hold');
+        self::assertSame(['', []], [Tickets::address($order), Tickets::theirs($order, $soon, '')]);
+        self::assertStringContainsString('not valid', self::open("/?sessions_ticket={$code}"));
+        $_POST = ['order' => (string) $order->get_id(), 'key' => $order->get_order_key(), 'sessions_attendees' => [$item => [['name' => 'Eve', 'email' => 'eve@example.org']]]];
+        Attendees::take();
+        Reminders::remind();
+        self::assertSame('', $this->letter('eve@example.org'));
+        self::assertStringNotContainsString('This is what is coming up', $this->letter('ann@example.org'));
+        wp_set_current_user(1);
+        self::assertStringNotContainsString('Check in', self::page(['session' => (string) $soon]));
+
+        $order->delete_meta_data('_sessions_waits');
+        $order->save();
+        self::assertNotSame('', Tickets::address($order), 'a bank transfer on its way');
+        self::assertStringContainsString('Eve<br><strong>Not paid yet</strong>', self::page(['session' => (string) $soon]));
+        self::assertStringContainsString('<p>Not paid yet</p>', self::page(['ticket' => $code]));
+        $order->payment_complete();
+        self::assertStringNotContainsString('Not paid yet', self::page(['session' => (string) $soon]));
     }
 
     public function testCheckingIn(): void

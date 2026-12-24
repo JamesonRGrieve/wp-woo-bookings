@@ -55,12 +55,12 @@ final class QuestionsTest extends ShopTestCase
         self::assertStringNotContainsString('<label> ', $page, 'a line without a question');
 
         self::send($order, $item, 0, ['name' => 'Eve', 'answers' => [self::key('Shirt size') => 'M', self::key('Is there <anything> we should "know"?') => 'Nuts \\\\ <b>milk', 'other' => 'x']]);
-        self::assertSame(['Shirt size' => 'M', 'Is there <anything> we should "know"?' => 'Nuts \ milk'], Attendees::known($item)[0]['answers'] ?? []);
+        self::assertSame(['Shirt size' => 'M', 'Is there <anything> we should "know"?' => 'Nuts \ milk'], self::answers($item));
         self::assertStringContainsString("<option selected='selected'>M</option>", self::shown($order));
         self::assertStringContainsString('value="Nuts \ milk"', self::shown($order));
 
         self::send($order, $item, 0, ['name' => 'Eve', 'answers' => [self::key('Shirt size') => 'XXL']]);
-        self::assertSame(['Is there <anything> we should "know"?' => 'Nuts \ milk'], Attendees::known($item)[0]['answers'] ?? [], 'none of the choices, and nothing about the other one');
+        self::assertSame(['Is there <anything> we should "know"?' => 'Nuts \ milk'], self::answers($item), 'none of the choices, and nothing about the other one');
     }
 
     public function testStaffSeeWhatIsMissing(): void
@@ -182,6 +182,12 @@ final class QuestionsTest extends ShopTestCase
         $_POST = $fields + ['_wpnonce' => wp_create_nonce($action)];
         do_action("admin_post_{$action}");
         $_POST = [];
+    }
+
+    /** @return array<array-key, string> about the first person */
+    private static function answers(int $item): array
+    {
+        return Attendees::known($item)[0]['answers'] ?? [];
     }
 
     private static function key(string $question): string

@@ -389,7 +389,7 @@ final class TimetablePage
             . ($rows === [] ? Screen::form('sessions_remove', ['session' => $id], [], __('Remove this session', 'wp-woo-bookings')) : '');
     }
 
-    /** @param list<array{name: string, email: string}> $people */
+    /** @param list<array{name: string, email: string, answers: array<array-key, string>}> $people */
     private static function people(int $product, array $people): string
     {
         $html = [];

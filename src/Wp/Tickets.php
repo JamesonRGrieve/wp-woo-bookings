@@ -13,7 +13,8 @@ use Sessions\Stored;
 /**
  * A ticket for each place that is booked, and who has arrived. Its code is an address, so that any phone can scan it: a
  * visitor sees the ticket there, and staff who are signed in can check that person in. Nothing is stored for a ticket. It
- * stops being valid by itself when the booking is cancelled or moved to another date.
+ * stops being valid by itself when the booking is cancelled or moved to another date. Nobody gets one before staff said yes
+ * to a booking that they confirm first, and it was paid.
  */
 final class Tickets
 {
@@ -34,7 +35,7 @@ final class Tickets
     /** Where all tickets of an order are; empty when there are none, or the shop has no tickets. */
     public static function address(\WC_Order $order): string
     {
-        return Rules::get(Rules::TICKETS) === '1' && Orders::books($order) && self::places('order_id', $order->get_id()) !== []
+        return Rules::get(Rules::TICKETS) === '1' && Orders::books($order) && !Requests::confirmed($order) && self::places('order_id', $order->get_id()) !== []
             ? add_query_arg([self::ALL => $order->get_id(), 'key' => $order->get_order_key()], home_url('/'))
             : '';
     }
@@ -47,7 +48,7 @@ final class Tickets
     public static function theirs(\WC_Order $order, int $session, string $email): array
     {
         $mine = array_filter(
-            Rules::get(Rules::TICKETS) === '1' ? self::places('order_id', $order->get_id()) : [],
+            self::address($order) === '' ? [] : self::places('order_id', $order->get_id()),
             static fn(array $place): bool => $place['session'] === $session && strcasecmp($place['email'], $email) === 0,
         );
 
@@ -108,6 +109,7 @@ final class Tickets
         }
         echo '<h1>' . esc_html(self::name($place)) . '</h1><p><strong>' . esc_html(self::title($session)) . '</strong><br>' . esc_html(implode(', ', array_column(Words::describe($session), 'value'))) . '</p>'
             . ($place['at'] === 0 ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(self::since($place['at'])) . '</p></div>')
+            . ($place['owes'] ? '<div class="notice notice-warning inline"><p>' . esc_html__('Not paid yet', 'wp-woo-bookings') . '</p></div>' : '')
             . self::begin() . '<input type="hidden" name="back" value="ticket"><p>' . self::button($place, 'button button-primary button-hero') . '</p></form>'
             . '<p>' . Screen::link(['session' => $session->id], __('Everybody in this session', 'wp-woo-bookings'), '') . '</p>';
     }
@@ -119,7 +121,7 @@ final class Tickets
         $here = 0;
         foreach (self::places('session', $session->id) as $place) {
             $here += $place['at'] === 0 ? 0 : 1;
-            $rows[] = [esc_html(self::name($place)), $place['at'] === 0 ? '' : esc_html(self::since($place['at'])), self::button($place, 'button')];
+            $rows[] = [esc_html(self::name($place)) . ($place['owes'] ? '<br><strong>' . esc_html__('Not paid yet', 'wp-woo-bookings') . '</strong>' : ''), $place['at'] === 0 ? '' : esc_html(self::since($place['at'])), self::button($place, 'button')];
         }
 
         return $rows === [] ? '' : '<h2>' . esc_html__('Check in', 'wp-woo-bookings') . '</h2><p>'
@@ -133,7 +135,7 @@ final class Tickets
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="' . self::ARRIVE . '">' . wp_nonce_field(self::ARRIVE, display: false);
     }
 
-    /** @param array{item: int, number: int, session: int, code: string, name: string, email: string, buyer: string, at: int} $place */
+    /** @param array{item: int, number: int, session: int, code: string, name: string, email: string, buyer: string, at: int, owes: bool} $place */
     private static function button(array $place, string $class): string
     {
         [$name, $text] = $place['at'] === 0 ? ['here', __('Check in', 'wp-woo-bookings')] : ['undo', __('Undo', 'wp-woo-bookings')];
@@ -164,7 +166,7 @@ final class Tickets
         return $back + ['result' => $first ? 'here' : 'twice'];
     }
 
-    /** @return ?array{item: int, number: int, session: int, code: string, name: string, email: string, buyer: string, at: int} */
+    /** @return ?array{item: int, number: int, session: int, code: string, name: string, email: string, buyer: string, at: int, owes: bool} */
     private static function read(string $code): ?array
     {
         $item = (int) $code;
@@ -182,19 +184,20 @@ final class Tickets
      *
      * @param 'item'|'order_id'|'session' $by
      *
-     * @return list<array{item: int, number: int, session: int, code: string, name: string, email: string, buyer: string, at: int}>
+     * @return list<array{item: int, number: int, session: int, code: string, name: string, email: string, buyer: string, at: int, owes: bool}>
      *
      * @phpstan-impure
      */
     private static function places(string $by, int $id): array
     {
         $places = [];
-        $buyers = [];
+        $orders = [];
         foreach (Tables::rows('SELECT * FROM %i WHERE %i = %d ORDER BY item', Tables::name('booking'), $by, $id) as $row) {
             [$item, $session, $number] = [Stored::number($row['item'] ?? 0), Stored::number($row['session'] ?? 0), Stored::number($row['order_id'] ?? 0)];
-            if (!isset($buyers[$number])) {
-                $order = wc_get_order($number);
-                $buyers[$number] = $order instanceof \WC_Order ? $order->get_formatted_billing_full_name() : '';
+            $orders[$number] ??= wc_get_order($number);
+            $order = $orders[$number];
+            if (!$order instanceof \WC_Order || Requests::waits($order)) {
+                continue; // nobody said yet that they can come
             }
             $known = Attendees::known($item);
             $here = [];
@@ -209,8 +212,9 @@ final class Tickets
                     'code' => "{$item}-{$at}-" . substr(Stored::text(wp_hash("sessions_ticket|{$item}|{$at}|{$session}")), 0, 16),
                     'name' => $known[$at]['name'] ?? '',
                     'email' => $known[$at]['email'] ?? '',
-                    'buyer' => $buyers[$number],
+                    'buyer' => $order->get_formatted_billing_full_name(),
                     'at' => $here[$at] ?? 0,
+                    'owes' => !$order->is_paid(),
                 ];
             }
         }
@@ -218,7 +222,7 @@ final class Tickets
         return $places;
     }
 
-    /** @param array{item: int, number: int, session: int, code: string, name: string, email: string, buyer: string, at: int} $place */
+    /** @param array{item: int, number: int, session: int, code: string, name: string, email: string, buyer: string, at: int, owes: bool} $place */
     private static function name(array $place): string
     {
         /* translators: 1: 1 for the first place of a booking, 2 for the second, 2: name of a buyer */
@@ -236,7 +240,7 @@ final class Tickets
         return Stored::text(get_post_field('post_title', $session->product));
     }
 
-    /** @param list<array{item: int, number: int, session: int, code: string, name: string, email: string, buyer: string, at: int}> $places */
+    /** @param list<array{item: int, number: int, session: int, code: string, name: string, email: string, buyer: string, at: int, owes: bool}> $places */
     private static function page(array $places): string
     {
         $tickets = '';

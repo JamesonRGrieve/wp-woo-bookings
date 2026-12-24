@@ -54,7 +54,7 @@ final class Reminders
             $order = wc_get_order(Stored::number($row['order_id'] ?? 0));
             $session = Timetable::session(Stored::number($row['session'] ?? 0));
             // Marked before it is sent: a letter too few is better than the same one every hour.
-            if (Ledger::remindOnce(Stored::number($row['order_id'] ?? 0), Stored::number($row['session'] ?? 0)) && $order instanceof \WC_Order && $session !== null) {
+            if (Ledger::remindOnce(Stored::number($row['order_id'] ?? 0), Stored::number($row['session'] ?? 0)) && $order instanceof \WC_Order && !Requests::waits($order) && $session !== null) {
                 self::write($order, $session);
             }
         }
@@ -103,7 +103,7 @@ final class Reminders
     public static function welcome(\WC_Order $order, Session $session, array $person, string $before): void
     {
         $email = $person['email'];
-        if (Rules::get(Rules::GREET) !== '1' || $email === '' || strcasecmp($email, $before) === 0 || strcasecmp($email, $order->get_billing_email()) === 0 || !Orders::books($order) || $session->end() < time()) {
+        if (Rules::get(Rules::GREET) !== '1' || $email === '' || strcasecmp($email, $before) === 0 || strcasecmp($email, $order->get_billing_email()) === 0 || !Orders::books($order) || Requests::waits($order) || $session->end() < time()) {
             return;
         }
         /* translators: %s: name of a course */
