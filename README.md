@@ -32,6 +32,7 @@ pay like for any other product. No seat is sold twice. Free, without a paid tier
   list of who comes by email, and again when it changes.
 - **An email to you** when a session has only a few seats left, and when it is full. Seats in a cart don't count.
 - **A history** of who changed what, and **a check** that every order has the seats it says.
+- **Coming from WooCommerce Bookings?** The bookings that aren't over yet come along, from the CSV file that it exports.
 - **For everybody**: the list of dates works with a keyboard, a screen reader and without JavaScript.
 
 ## No seat is sold twice
@@ -69,6 +70,18 @@ cancel those orders first.
 
 If a page cache keeps the page with the dates, visitors may see seats that are gone. They hear so when they choose them.
 Leave that page out of the cache to spare them that.
+
+## Coming from WooCommerce Bookings
+
+1. Add a room here for each resource there, with the same name.
+2. Export the bookings there as a CSV file, and choose it in *Bookings → Bring bookings over*. The first run is a trial: it
+   saves nothing and lists each booking that it would leave out, with the reason.
+3. Run it again without the trial. Each booking that is paid or confirmed gets its places here, on the order it has already.
+   Nothing changes in WooCommerce Bookings, and you can send the same file again.
+
+The file doesn't have your opening hours, your prices or the names of who comes, and bookings without an order are only
+listed. Switch WooCommerce Bookings off when you are done, or customers get reminders from both. This was made from its
+documentation and tested with files made after that, not yet with one from a real shop.
 
 ## What it doesn't do
 

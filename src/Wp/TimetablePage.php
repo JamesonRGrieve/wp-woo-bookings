@@ -30,6 +30,7 @@ final class TimetablePage
         Desk::register();
         Retime::register();
         Bulk::register();
+        Takeover::register();
         Instructors::register();
     }
 
@@ -174,6 +175,8 @@ final class TimetablePage
             self::planForm();
         } elseif (isset($_GET['bulk'])) {
             Bulk::show();
+        } elseif (isset($_GET['takeover'])) {
+            Takeover::show();
         } elseif (isset($_GET['ticket'])) {
             Tickets::show(Stored::text(wp_unslash($_GET['ticket'])));
         } elseif (isset($_GET['people'])) {
@@ -223,7 +226,8 @@ final class TimetablePage
             . ' ' . Screen::link(['room' => 0], __('Add a room', 'wp-woo-bookings'), 'page-title-action')
             . ' ' . Screen::link(['people' => 0], __('Instructors', 'wp-woo-bookings'), 'page-title-action')
             . ' ' . Screen::link(['history' => 1], __('History', 'wp-woo-bookings'), 'page-title-action')
-            . ' ' . Screen::link(['check' => 1], __('Check the orders', 'wp-woo-bookings'), 'page-title-action');
+            . ' ' . Screen::link(['check' => 1], __('Check the orders', 'wp-woo-bookings'), 'page-title-action')
+            . ($rooms === [] ? '' : ' ' . Screen::link(['takeover' => 1], __('Bring bookings over', 'wp-woo-bookings'), 'page-title-action'));
         if ($rooms === []) {
             echo '<p>' . esc_html__('Start with a room: the place where your sessions happen, and how many people fit in.', 'wp-woo-bookings') . '</p>';
 

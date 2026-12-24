@@ -20,6 +20,9 @@ final class Orders
     /** On a line, the number of its session. */
     public const SESSION = '_sessions_session';
     private const KIND = '_sessions_kind';
+
+    /** On a line that came from another plugin: its places, when they aren't its quantity. */
+    private const PLACES = '_sessions_places';
     private const CART = '_sessions_cart';
 
     /** In these an order has no seats: it isn't placed yet, or it is over. */
@@ -98,6 +101,23 @@ final class Orders
         }
     }
 
+    /** Gives places to a line that another plugin sold; false when there are not enough. */
+    public static function bring(\WC_Order $order, \WC_Order_Item_Product $item, Session $session, int $places): bool
+    {
+        // With what the order has there already, because that is how they are booked.
+        $all = [$item->get_id() => $places] + (self::seats($order)[$session->id] ?? []);
+        if (!self::try(static fn(): bool => Ledger::book($order->get_id(), $session->id, $all, '') === null)) {
+            return false;
+        }
+        self::put($item, $session);
+        if ($places !== $item->get_quantity()) {
+            $item->add_meta_data(self::PLACES, (string) $places, true);
+        }
+        $item->save();
+
+        return true;
+    }
+
     /**
      * Moves a line with all its seats. What it costs stays as it is.
      *
@@ -136,7 +156,7 @@ final class Orders
      */
     public static function hide(mixed $keys): array
     {
-        return [...Stored::list($keys), self::SESSION, self::KIND, Charge::OPEN];
+        return [...Stored::list($keys), self::SESSION, self::KIND, self::PLACES, Charge::OPEN];
     }
 
     /**
@@ -284,7 +304,9 @@ final class Orders
         foreach ($order->get_items() as $id => $item) {
             $session = Stored::number($item->get_meta(self::SESSION));
             if ($session > 0) {
-                $seats[$session][(int) $id] = max(0, $item->get_quantity() - abs($order->get_qty_refunded_for_item((int) $id)));
+                $stays = max(0, $item->get_quantity() - abs($order->get_qty_refunded_for_item((int) $id)));
+                $places = Stored::number($item->get_meta(self::PLACES));
+                $seats[$session][(int) $id] = $places > 0 && $stays > 0 ? $places : $stays;
             }
         }
 
