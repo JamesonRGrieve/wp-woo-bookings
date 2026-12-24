@@ -81,6 +81,11 @@ ORDER = """
 $order = wc_get_order(%d);
 echo wp_json_encode([$order->get_status(), $order->get_date_paid() === null, $order->get_checkout_payment_url()]);
 """
+# Where to pay for moving the only line of an order.
+EXTRA = """
+$lines = wc_get_order(%d)->get_items();
+echo wc_get_order((int) reset($lines)->get_meta('_sessions_move_open'))->get_checkout_payment_url();
+"""
 # As the form on the page of the session sends it.
 CONFIRM = """
 wp_set_current_user(get_user_by('login', 'morgan')->ID);
@@ -136,6 +141,14 @@ class Visitor:
     def move(self, booking: dict[str, str], to: int) -> str:
         """Move it, and read the page that says how it went."""
         return self.ask("/", urllib.parse.urlencode(booking | {"sessions_to": to}).encode())[1]
+
+    def settle(self, address: str) -> str:
+        """Pay on the page for an order that was made earlier, by bank transfer."""
+        link = urllib.parse.urlsplit(address)
+        path = f"{link.path}?{link.query}"
+        token = re.search(r'name="woocommerce-pay-nonce" value="(\w+)"', self.ask(path)[1])
+        form = {"woocommerce_pay": 1, "payment_method": "bacs", "woocommerce-pay-nonce": token[1] if token else ""}
+        return self.ask(path, urllib.parse.urlencode(form).encode())[1]
 
 
 def together[T](jobs: list[Callable[[], T]]) -> list[T]:
@@ -238,6 +251,33 @@ class Checks:
         apart = self.wp("eval", "echo wp_json_encode(Sessions\\Wp\\Check::differences());")
         self.check("every order has the seats it says", passed=apart == "[]", found=apart)
 
+    def fees(self) -> None:
+        """Three people want to move to a session with two seats, and moving costs something."""
+        self.wp("option", "update", "sessions_move_fee", "15")
+        self.run_out()
+        old = self.sessions["cart"][0]
+        new = int(self.wp("eval", GOAL % old))
+        people = self.visitors()[:3]
+        bookings = [who.order(old) for who in people]
+        both = list(zip(people, bookings, strict=True))
+        pages = together([lambda who=who, booking=booking: who.move(booking, new) for who, booking in both])
+        asked = ["woocommerce-pay-nonce" in page for page in pages]
+        self.check(
+            "two of three are asked to pay for it", passed=asked.count(True) == 2, found=[asked, pages[0][-600:]]
+        )
+        found = [self.booked([new]), self.booked([old])]
+        self.check("nobody has moved before that", passed=found == [0, 3], found=found)
+        payers = [one for one, pays in zip(both, asked, strict=True) if pays]
+        links = [self.wp("eval", EXTRA % int(booking["order"])) for _, booking in payers]
+        ends = together(
+            [lambda who=who, link=link: who.settle(link) for (who, _), link in zip(payers, links, strict=True)]
+        )
+        found = [self.booked([new]), self.booked([old])]
+        self.check("whoever paid has moved, the third stays", passed=found == [2, 1], found=[found, ends[0][-600:]])
+        apart = self.wp("eval", "echo wp_json_encode(Sessions\\Wp\\Check::differences());")
+        self.check("and every order still has the seats it says", passed=apart == "[]", found=apart)
+        self.wp("option", "update", "sessions_move_fee", "")
+
     def requests(self) -> None:
         """Three people want one of two seats that staff confirm first."""
         session = int(self.wp("eval", ASKS))
@@ -280,6 +320,7 @@ def main() -> int:
     checks.orders("three", 2)
     checks.page()
     checks.moves()
+    checks.fees()
     checks.requests()
     checks.log()
     print(f"{checks.failed} failed")

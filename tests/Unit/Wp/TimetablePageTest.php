@@ -185,7 +185,7 @@ final class TimetablePageTest extends ShopTestCase
         self::assertSame(['2', '90'], [Rules::get(Rules::CLOSE), Rules::get(Rules::AHEAD)]);
 
         $this->send('sessions_rules', ['prices' => '1', 'fee' => '12.50', 'fee_hours' => '24']);
-        self::assertSame(['1', '12.50', '24'], [Rules::get(Rules::PRICES), Rules::get(Rules::FEE), Rules::get(Rules::FEE_HOURS)]);
+        self::assertSame(['1', '12.5', '24'], [Rules::get(Rules::PRICES), Rules::get(Rules::FEE), Rules::get(Rules::FEE_HOURS)]);
         self::assertMatchesRegularExpression('/name="prices" value="1"\s+checked/', self::page());
         $this->send('sessions_rules', ['fee' => '-']);
         self::assertSame(['', ''], [Rules::get(Rules::PRICES), Rules::get(Rules::FEE)]);
