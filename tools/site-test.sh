@@ -73,7 +73,7 @@ prepare() {
 		define('WP_DEBUG_LOG', true);
 		define('WP_DEBUG_DISPLAY', false);
 	PHP
-	wp core install --url="$site" --title="Sample Fair" --admin_user=morgan --admin_password="$ADMIN_PASSWORD" \
+	wp core install --url="$site" --title="Sample Courses" --admin_user=morgan --admin_password="$ADMIN_PASSWORD" \
 		--admin_email=morgan@example.com --skip-email || return 1
 	tar -C "$store/plugin" -c . | contained --rm -i --user 33:33 -v "$job:/var/www/html" "$WP_IMAGE" sh -c \
 		"mkdir -p /var/www/html/wp-content/plugins/$name && cd /var/www/html/wp-content/plugins/$name && tar -x && rm -r tests tools" || return 1

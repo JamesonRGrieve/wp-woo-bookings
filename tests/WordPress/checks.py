@@ -1,0 +1,202 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Jameson Grieve
+"""Many visitors who want the last seats at the same moment, on a real WordPress, WooCommerce and MariaDB.
+
+python3 checks.py <site url> <admin user>, with WP set to the wp command.
+"""
+
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+VISITORS = 12
+CART = "/?rest_route=/wc/store/v1/cart"
+CHECKOUT = "/?rest_route=/wc/store/v1/checkout"
+ADDRESS = {
+    "first_name": "Alex",
+    "last_name": "Demo",
+    "address_1": "12 Sample Street",
+    "city": "Regina",
+    "state": "SK",
+    "postcode": "S4P 3Y2",
+    "country": "CA",
+}
+SETUP = r"""
+use Sessions\Meeting;
+use Sessions\Wp\Timetable;
+$product = new WC_Product_Simple();
+$product->set_name('First aid');
+$product->set_regular_price('120');
+$product->set_virtual(true);
+$course = $product->save();
+$at = static fn(int $day): array => [new Meeting(4102822800 + $day * 86400, 4102833600 + $day * 86400)];
+$hall = Timetable::addRoom('Hall', 5);
+$ids = ['cart' => [Timetable::addSession($course, $hall, $at(0), 4)]];
+foreach (['one', 'two', 'three'] as $day => $name) { // two sessions in one room at the same time
+    $times = $at($day + 1);
+    $ids[$name] = [Timetable::addSession($course, $hall, $times), Timetable::addSession($course, $hall, $times, 5)];
+}
+$ids['free'] = [Timetable::addSession($course, $hall, $at(9))];
+update_option('woocommerce_coming_soon', 'no');
+update_option('woocommerce_default_country', 'CA:SK');
+update_option('woocommerce_bacs_settings', ['enabled' => 'yes', 'title' => 'Bank transfer']);
+wp_insert_post(['post_type' => 'page', 'post_status' => 'publish', 'post_name' => 'dates', 'post_title' => 'Dates',
+    'post_content' => '[sessions]']);
+echo wp_json_encode($ids);
+"""
+
+
+class Visitor:
+    """One person's browser, with its own cookies and so its own cart."""
+
+    def __init__(self, site: str) -> None:
+        """Start with an empty cart."""
+        self.site = site
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+
+    def ask(self, path: str, data: bytes | None = None, headers: dict[str, str] | None = None) -> tuple[int, str, str]:
+        """GET an address or POST to it: the status, the page, and the token WooCommerce wants with the next POST."""
+        request = urllib.request.Request(self.site + path, data, headers or {})
+        try:
+            with self.opener.open(request, timeout=120) as answer:
+                return answer.status, answer.read().decode(), answer.headers.get("Nonce") or ""
+        except urllib.error.HTTPError as answer:
+            return answer.code, answer.read().decode(), ""
+
+    def choose(self, session: int, seats: int) -> None:
+        """Send the form with one date and a number of seats."""
+        self.ask("/", urllib.parse.urlencode({"sessions_session": session, "sessions_seats": seats}).encode())
+
+    def seats(self) -> int:
+        """Read how many seats the cart holds."""
+        return int(json.loads(self.ask(CART)[1])["items_count"])
+
+    def nonce(self) -> str:
+        """Get the token for a checkout; a real page has it long before the button is pressed."""
+        return self.ask(CART)[2]
+
+    def pay(self, nonce: str) -> tuple[int, str]:
+        """Send the block checkout, to be paid by bank transfer."""
+        order = {"billing_address": ADDRESS | {"email": "alex@example.com"}, "payment_method": "bacs"}
+        headers = {"Content-Type": "application/json", "Nonce": nonce}
+        status, text, _ = self.ask(CHECKOUT, json.dumps(order).encode(), headers)
+        return status, text
+
+
+def together[T](jobs: list[Callable[[], T]]) -> list[T]:
+    """Do everything at the same moment."""
+    start = Barrier(len(jobs))
+
+    def run(job: Callable[[], T]) -> T:
+        start.wait()
+        return job()
+
+    with ThreadPoolExecutor(len(jobs)) as pool:
+        return list(pool.map(run, jobs))
+
+
+class Checks:
+    """The site and what went wrong so far."""
+
+    def __init__(self, site: str) -> None:
+        """Make the shop."""
+        self.failed = 0
+        self.site = site
+        self.sessions: dict[str, list[int]] = json.loads(self.wp("eval", SETUP))
+
+    def wp(self, *args: str) -> str:
+        """Run a wp command."""
+        done = subprocess.run([*shlex.split(os.environ["WP"]), *args], capture_output=True, text=True, check=False)
+        if done.returncode:
+            sys.exit(f"wp {args[0]}: {done.stderr}")
+        return done.stdout.strip()
+
+    def check(self, what: str, *, passed: bool, found: object = "") -> None:
+        """Report one check."""
+        self.failed += not passed
+        print(f"ok    {what}" if passed else f"FAIL  {what}\n      found: {str(found)[:600]}")
+
+    def visitors(self) -> list[Visitor]:
+        """Let new people in."""
+        return [Visitor(self.site) for _ in range(VISITORS)]
+
+    def booked(self, sessions: list[int]) -> int:
+        """Count the seats that were sold."""
+        count = "static fn(int $id): int => array_sum(Sessions\\Wp\\Ledger::orders($id))"
+        return int(self.wp("eval", f"echo array_sum(array_map({count}, {sessions}));"))
+
+    def run_out(self) -> None:
+        """Let the time of every cart pass."""
+        self.wp("db", "query", "UPDATE wp_sessions_hold SET until = 1")
+
+    def carts(self) -> None:
+        """Everybody wants one of four seats."""
+        people = self.visitors()
+        together([lambda who=who: who.choose(self.sessions["cart"][0], 1) for who in people])
+        carts = [who.seats() for who in people]
+        self.check("four of twelve get a seat", passed=sorted(carts) == [0] * 8 + [1] * 4, found=carts)
+
+    def orders(self, name: str, seats: int) -> None:
+        """Everybody has seats in an old cart, for one of two sessions in a room for five, and pays at once."""
+        people = self.visitors()
+        sessions = self.sessions[name]
+        nonces: list[str] = []
+        carts: list[int] = []
+        for number, who in enumerate(people):
+            who.choose(sessions[number % 2], seats)
+            carts.append(who.seats())
+            nonces.append(who.nonce())
+            self.run_out()
+        self.check(f"{name}: all twelve have {seats} in a cart", passed=carts == [seats] * VISITORS, found=carts)
+        jobs = [lambda who=who, nonce=nonce: who.pay(nonce) for who, nonce in zip(people, nonces, strict=True)]
+        answers = together(jobs)
+        sold = [text for status, text in answers if status == 200]
+        most = 5 // seats
+        self.check(f"{name}: {most} of twelve can order", passed=len(sold) == most, found=answers)
+        refused = {(status, str(json.loads(text).get("message"))) for status, text in answers if status != 200}
+        told = bool(refused) and all(status == 409 and "not enough places left" in why for status, why in refused)
+        self.check(f"{name}: the others are told why", passed=told, found=refused)
+        booked = self.booked(sessions)
+        self.check(f"{name}: the room is not overbooked", passed=booked == most * seats, found=booked)
+
+    def page(self) -> None:
+        """Read the page as somebody new."""
+        page = self.visitors()[0].ask("/?pagename=dates")[1]
+        lines = re.findall(r'value="(\d+)"( disabled)?>', page)
+        shown = {int(number): not full for number, full in lines}
+        full = self.sessions["one"] + self.sessions["two"]
+        self.check("the page shows what is full", passed=[shown.get(one) for one in full] == [False] * 4, found=lines)
+        self.check("and what is free", passed=shown.get(self.sessions["free"][0]) is True, found=lines)
+
+    def log(self) -> None:
+        """Look for our plugin in the error log."""
+        read = "$log = WP_CONTENT_DIR . '/debug.log'; echo is_file($log) ? file_get_contents($log) : '';"
+        text = self.wp("eval", read)
+        ours = [line for line in text.splitlines() if "sessions" in line.lower() or "wp-woo-bookings" in line]
+        self.check("nothing of ours in the error log", passed=not ours, found=ours)
+
+
+def main() -> int:
+    """Run every check; 1 when one failed."""
+    checks = Checks(sys.argv[1])
+    checks.carts()
+    checks.orders("one", 1)
+    checks.orders("two", 1)
+    checks.orders("three", 2)
+    checks.page()
+    checks.log()
+    print(f"{checks.failed} failed")
+    return 1 if checks.failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
