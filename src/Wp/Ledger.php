@@ -209,6 +209,43 @@ final class Ledger
         }
     }
 
+    /**
+     * Moves the seats of a line to another session. They are given up only when all of them fit there; null when they did,
+     * else what is left.
+     *
+     * @throws \RuntimeException when the line has no seats any more
+     */
+    public static function move(int $item, int $to): ?Seats
+    {
+        return self::change($to, static function (Session $session) use ($item): ?Seats {
+            $seats = self::sum(Tables::rows('SELECT seats FROM %i WHERE item = %d FOR UPDATE', Tables::name('booking'), $item));
+            if ($seats === 0) {
+                throw new \RuntimeException("Line {$item} is not booked.");
+            }
+            // The old session may be in the same room at the same time, and its seats must not count twice.
+            Tables::run('UPDATE %i SET seats = 0 WHERE item = %d', Tables::name('booking'), $item);
+            $left = self::count($session, '', 0);
+            if ($left->left < $seats) {
+                Tables::run('UPDATE %i SET seats = %d WHERE item = %d', Tables::name('booking'), $seats, $item);
+
+                return $left;
+            }
+            Tables::run('UPDATE %i SET seats = %d, session = %d, reminded = 0 WHERE item = %d', Tables::name('booking'), $seats, $session->id, $item);
+
+            return null;
+        });
+    }
+
+    /**
+     * The seats booked for one line of an order.
+     *
+     * @phpstan-impure
+     */
+    public static function line(int $item): int
+    {
+        return self::sum(Tables::rows('SELECT seats FROM %i WHERE item = %d', Tables::name('booking'), $item));
+    }
+
     /** What is left of a line after a refund. */
     public static function reduce(int $item, int $seats): void
     {

@@ -9,6 +9,7 @@ namespace Sessions\Tests\Unit\Wp;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Sessions\Room;
 use Sessions\Session;
+use Sessions\Wp\Changes;
 use Sessions\Wp\Ledger;
 use Sessions\Wp\Tables;
 use Sessions\Wp\Timetable;
@@ -16,7 +17,7 @@ use Sessions\Wp\TimetablePage;
 
 final class TimetablePageTest extends ShopTestCase
 {
-    private const ACTIONS = ['sessions_room', 'sessions_plan', 'sessions_change', 'sessions_remove'];
+    private const ACTIONS = ['sessions_room', 'sessions_plan', 'sessions_change', 'sessions_remove', 'sessions_rules'];
 
     private string $target = '';
 
@@ -162,6 +163,16 @@ final class TimetablePageTest extends ShopTestCase
         self::assertStringContainsString('This session is gone', self::page(['session' => (string) $this->class]));
         $this->send('sessions_remove', ['session' => (string) $this->class]);
         self::assertStringEndsWith('result=removed', $this->target);
+    }
+
+    public function testWhatCustomersMayChange(): void
+    {
+        $this->send('sessions_rules', ['move' => '48', 'cancel' => '-3']);
+        self::assertSame(['48', '0'], [Changes::hours(Changes::MOVE), Changes::hours(Changes::CANCEL)]);
+        self::assertStringContainsString('name="move" value="48"', self::page());
+
+        $this->send('sessions_rules', ['move' => '', 'cancel' => '']);
+        self::assertSame(['', ''], [Changes::hours(Changes::MOVE), Changes::hours(Changes::CANCEL)]);
     }
 
     public function testItSaysHowItWent(): void

@@ -28,6 +28,7 @@ final class TimetablePage
         self::answer('sessions_plan', self::plan(...));
         self::answer('sessions_change', self::change(...));
         self::answer('sessions_remove', self::remove(...));
+        self::answer('sessions_rules', self::rules(...));
     }
 
     /** @param array<string, int|string> $arguments */
@@ -108,6 +109,15 @@ final class TimetablePage
         }
 
         return ['session' => $id, 'result' => 'booked'];
+    }
+
+    /** @return array<string, int|string> */
+    private static function rules(): array
+    {
+        Changes::allow(Changes::MOVE, self::sent('move'));
+        Changes::allow(Changes::CANCEL, self::sent('cancel'));
+
+        return ['result' => 'saved'];
     }
 
     /** Empty for as many as the room is for. */
@@ -204,7 +214,12 @@ final class TimetablePage
             $places[] = [self::link(['room' => $room->id], $room->name, 'row-title'), esc_html($room->address), (string) $room->size, esc_html($room->zone->getName())];
         }
         echo '<h2>' . esc_html__('Rooms', 'wp-woo-bookings') . '</h2>' . self::table([__('Name', 'wp-woo-bookings'), __('Address', 'wp-woo-bookings'), __('People', 'wp-woo-bookings'), __('Time zone', 'wp-woo-bookings')], $places, '')
-            . '<p>' . esc_html__('To show all dates on a page:', 'wp-woo-bookings') . ' <code>[sessions]</code></p>';
+            . '<p>' . esc_html__('To show all dates on a page:', 'wp-woo-bookings') . ' <code>[sessions]</code></p>'
+            . '<h2>' . esc_html__('Changes by customers', 'wp-woo-bookings') . '</h2><p>' . esc_html__('Customers can do this themselves on the page of their order, until so many hours before the session. Leave it empty if they may not. A cancelled booking is never refunded by itself; you get an email.', 'wp-woo-bookings') . '</p>'
+            . self::form('sessions_rules', [], [
+                __('Move to another date, hours before', 'wp-woo-bookings') => self::input('move', Changes::hours(Changes::MOVE), 'min="0" class="small-text"', 'number'),
+                __('Cancel, hours before', 'wp-woo-bookings') => self::input('cancel', Changes::hours(Changes::CANCEL), 'min="0" class="small-text"', 'number'),
+            ]);
     }
 
     private static function month(): \DateTimeImmutable

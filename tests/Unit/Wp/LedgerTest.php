@@ -95,6 +95,26 @@ final class LedgerTest extends TestCase
         self::assertSame(6, $this->left($this->class));
     }
 
+    public function testSeatsMoveOnlyWhenAllOfThemFit(): void
+    {
+        $from = Timetable::addSession(1, $this->room, [new Meeting(1000, 2000)]);
+        $beside = Timetable::addSession(1, $this->room, [new Meeting(1500, 2500)]);
+        $small = Timetable::addSession(1, $this->room, [new Meeting(5000, 6000)], 5);
+        Ledger::book(11, $from, [101 => 6], '');
+        Ledger::remindOnce(11, $from);
+
+        self::assertSame(5, Ledger::move(101, $small)?->left);
+        self::assertSame([11 => 6], Ledger::orders($from), 'they keep what they had');
+        self::assertFalse(Ledger::remindOnce(11, $from));
+
+        self::assertNull(Ledger::move(101, $beside), 'the room is for ten, so six fit when their old seats do not count');
+        self::assertSame([[], [11 => 6], 6], [Ledger::orders($from), Ledger::orders($beside), Ledger::line(101)]);
+        self::assertTrue(Ledger::remindOnce(11, $beside), 'for the new date');
+
+        $this->expectException(\RuntimeException::class);
+        Ledger::move(987654, $from);
+    }
+
     public function testNothingIsHeldInASessionThatIsGone(): void
     {
         $this->expectExceptionMessage('There is no session 999.');

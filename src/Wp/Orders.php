@@ -48,10 +48,26 @@ final class Orders
         if (!$item instanceof \WC_Order_Item_Product || $session === null) {
             return;
         }
+        self::put($item, $session);
+    }
+
+    /** @param ?Session $before what the line said until now */
+    public static function put(\WC_Order_Item_Product $item, Session $session, ?Session $before = null): void
+    {
+        foreach ($before === null ? [] : Words::describe($before) as ['key' => $name]) {
+            $item->delete_meta_data($name);
+        }
         $item->add_meta_data(self::SESSION, (string) $session->id, true);
         foreach (Words::describe($session) as ['key' => $name, 'value' => $value]) {
             $item->add_meta_data($name, $value, true);
         }
+    }
+
+    /** The line stays, with the date it was for, but it has no seats any more, whatever happens to the order. */
+    public static function drop(\WC_Order_Item_Product $item): void
+    {
+        $item->delete_meta_data(self::SESSION);
+        $item->add_meta_data(__('Cancelled', 'wp-woo-bookings'), (string) wp_date(Stored::text(get_option('date_format'))), true);
     }
 
     /**

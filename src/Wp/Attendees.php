@@ -107,8 +107,13 @@ final class Attendees
     {
         $order = wc_get_order(Stored::number($id));
         foreach ($order instanceof \WC_Order ? array_keys($order->get_items()) : [] as $item) {
-            Tables::run('DELETE FROM %i WHERE item = %d', Tables::name('attendee'), (int) $item);
+            self::forgetLine((int) $item);
         }
+    }
+
+    public static function forgetLine(int $item): void
+    {
+        Tables::run('DELETE FROM %i WHERE item = %d', Tables::name('attendee'), $item);
     }
 
     private static function missing(\WC_Order $order): bool
