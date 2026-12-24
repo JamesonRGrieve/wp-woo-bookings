@@ -47,6 +47,15 @@ final class AttendeesTest extends ShopTestCase
         self::assertSame([['name' => '', 'email' => '', 'answers' => []]], Attendees::of($order, $this->class));
     }
 
+    public function testOfASessionThatIsGone(): void
+    {
+        [$order, $item] = $this->order(1);
+        Tables::run('DELETE FROM %i WHERE id = %d', Tables::name('session'), $this->class);
+        self::send($order, [$item => [['name' => 'Eve']]]);
+
+        self::assertSame([], Attendees::known($item));
+    }
+
     public function testWhoWasRefundedDoesNotCome(): void
     {
         [$order, $item] = $this->order(2);
