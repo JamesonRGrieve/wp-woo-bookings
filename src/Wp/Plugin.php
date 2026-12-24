@@ -16,6 +16,7 @@ final class Plugin
         add_action('woocommerce_loaded', Orders::register(...));
         add_action('woocommerce_loaded', Attendees::register(...));
         add_action('woocommerce_loaded', Calendar::register(...));
+        add_action('woocommerce_loaded', Privacy::register(...));
         add_action('woocommerce_loaded', Reminders::register(...));
         add_action('woocommerce_loaded', TimetablePage::register(...));
         register_deactivation_hook(dirname(__DIR__, 2) . '/wp-woo-bookings.php', Reminders::stop(...));
