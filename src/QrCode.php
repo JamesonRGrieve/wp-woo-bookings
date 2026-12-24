@@ -174,7 +174,7 @@ final readonly class QrCode
             $up = !$up;
         }
 
-        return array_values(array_map(static fn(array $row): string => implode('', $row), $rows));
+        return array_map(static fn(array $row): string => implode('', $row), $rows);
     }
 
     /** @return array<int, array<int, bool>> whether it is dark, by row and column: all that isn't data */
