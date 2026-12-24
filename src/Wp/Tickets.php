@@ -83,14 +83,16 @@ final class Tickets
 
             return;
         }
-        $order = $id === 0 ? null : wc_get_order($id);
-        $places = $code === ''
-            ? ($order instanceof \WC_Order && $order->key_is_valid(Stored::text(wp_unslash($_GET['key'] ?? ''))) ? self::places('order_id', $id) : [])
-            : array_filter([self::read($code)]);
+        $order = $code !== '' ? null : wc_get_order($id);
+        $one = $code === '' ? null : self::read($code);
+        $places = $one === null ? [] : [$one];
+        if ($order instanceof \WC_Order && $order->key_is_valid(Stored::text(wp_unslash($_GET['key'] ?? '')))) {
+            $places = self::places('order_id', $id);
+        }
         nocache_headers();
         status_header($places === [] ? 404 : 200);
         header('Referrer-Policy: no-referrer'); // the address is the ticket
-        echo self::page(array_values($places));
+        echo self::page($places);
         apply_filters('sessions_tickets_sent', true) === true && exit;
     }
 

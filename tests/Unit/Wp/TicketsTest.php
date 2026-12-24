@@ -59,7 +59,7 @@ final class TicketsTest extends ShopTestCase
     public function testATicketForEachPlace(): void
     {
         [$order, $item] = $this->order($this->class, 2);
-        $this->name($item, 0, 'Eve <i>', 'eve@example.org');
+        $this->attendee($item, 0, 'Eve <i>', 'eve@example.org');
         $page = self::open(Tickets::address($order));
         self::assertSame(2, substr_count($page, '<svg'));
         foreach (['<h2>First aid</h2>', 'Eve &lt;i&gt;', 'Place 2, booked by Ann Lee', '2100-01-05 09:00 – 12:00', 'noindex'] as $part) {
@@ -110,7 +110,7 @@ final class TicketsTest extends ShopTestCase
     public function testCheckingIn(): void
     {
         [$order, $item] = $this->order($this->class, 2);
-        $this->name($item, 0, 'Eve', '');
+        $this->attendee($item, 0, 'Eve', '');
         [$eve, $other] = self::codes($order);
         $this->send('sessions_arrive', ['here' => $eve]);
         self::assertStringEndsWith('result=refused', $this->target, 'a visitor');
@@ -141,14 +141,13 @@ final class TicketsTest extends ShopTestCase
     {
         $soon = Timetable::addSession($this->product, $this->room, [new Meeting(time() + 7200, time() + 10800)]);
         [$order, $item] = $this->order($soon, 3);
-        $this->name($item, 1, 'Eve', 'Eve@example.org');
-        $this->name($item, 2, 'Bob', 'bob@example.org');
+        $this->attendee($item, 1, 'Eve', 'Eve@example.org');
+        $this->attendee($item, 2, 'Bob', 'bob@example.org');
         $codes = self::codes($order);
-        $this->letters = [];
         Reminders::remind();
 
-        self::assertStringContainsString('sessions_tickets=' . $order->get_id(), $this->letters['ann@example.org'] ?? '');
-        $eve = $this->letters['eve@example.org'] ?? '';
+        self::assertStringContainsString('sessions_tickets=' . $order->get_id(), $this->letter('ann@example.org'));
+        $eve = $this->letter('eve@example.org');
         self::assertStringContainsString("sessions_ticket={$codes[1]}", $eve);
         self::assertStringNotContainsString('sessions_tickets=', $eve, 'the key of the order is not for her');
         self::assertStringNotContainsString($codes[2], $eve);
@@ -174,7 +173,7 @@ final class TicketsTest extends ShopTestCase
         return [$order, (int) array_key_first($order->get_items())];
     }
 
-    private function name(int $item, int $number, string $name, string $email): void
+    private function attendee(int $item, int $number, string $name, string $email): void
     {
         Tables::run('INSERT INTO %i (item, number, name, email) VALUES (%d, %d, %s, %s)', Tables::name('attendee'), $item, $number, $name, $email);
     }
@@ -198,6 +197,11 @@ final class TicketsTest extends ShopTestCase
         return (string) ob_get_clean();
     }
 
+    /**
+     * @param non-empty-string $action
+     *
+     * @no-named-arguments
+     */
     private static function shown(string $action, mixed ...$about): string
     {
         ob_start();
@@ -223,6 +227,11 @@ final class TicketsTest extends ShopTestCase
         $_POST = $fields + ['_wpnonce' => wp_create_nonce($action)];
         do_action("admin_post_{$action}");
         $_POST = [];
+    }
+
+    private function letter(string $to): string
+    {
+        return $this->letters[$to] ?? '';
     }
 
     private function post(mixed $sent, mixed $mail): bool

@@ -88,7 +88,7 @@ final readonly class QrCode
             $checks[] = self::correct($part, $correction);
         }
         $words = '';
-        foreach ([[$parts, max($blocks)], [$checks, $correction]] as [$lists, $length]) {
+        foreach ([[$parts, max([0, ...$blocks])], [$checks, $correction]] as [$lists, $length]) {
             for ($at = 0; $at < $length; ++$at) {
                 foreach ($lists as $list) {
                     $words .= isset($list[$at]) ? sprintf('%08b', $list[$at]) : '';
@@ -150,7 +150,7 @@ final readonly class QrCode
     {
         $size = 17 + 4 * $version;
         $fixed = self::frame($version, $size);
-        $rows = array_fill(0, $size, str_repeat('0', $size));
+        $rows = array_fill(0, $size, array_fill(0, $size, '0'));
         foreach ($fixed as $y => $row) {
             foreach ($row as $x => $dark) {
                 $rows[$y][$x] = $dark ? '1' : '0';
@@ -174,7 +174,7 @@ final readonly class QrCode
             $up = !$up;
         }
 
-        return array_values($rows);
+        return array_values(array_map(static fn(array $row): string => implode('', $row), $rows));
     }
 
     /** @return array<int, array<int, bool>> whether it is dark, by row and column: all that isn't data */
