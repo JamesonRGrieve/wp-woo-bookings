@@ -101,7 +101,10 @@ final class Desk
         $lines = [];
         foreach (array_keys(Ledger::orders($session->id)) as $number) {
             $order = wc_get_order($number);
-            foreach ($order instanceof \WC_Order ? array_keys(Orders::seats($order)[$session->id] ?? []) : [] as $id) {
+            if (!$order instanceof \WC_Order) {
+                continue;
+            }
+            foreach (array_keys(Orders::seats($order)[$session->id] ?? []) as $id) {
                 $item = $order->get_item($id);
                 if ($item instanceof \WC_Order_Item_Product && Ledger::line($id) > 0) {
                     $lines[$id] = [$order, $item];

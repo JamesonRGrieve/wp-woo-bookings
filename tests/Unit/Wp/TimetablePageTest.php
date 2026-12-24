@@ -8,6 +8,7 @@ namespace Sessions\Tests\Unit\Wp;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use Sessions\Kind;
+use Sessions\Meeting;
 use Sessions\Room;
 use Sessions\Session;
 use Sessions\Stored;
@@ -299,8 +300,8 @@ final class TimetablePageTest extends ShopTestCase
         $this->send('sessions_book', ['session' => $session, 'first' => 'Ann', 'last' => 'Lee', 'seats' => [$kind => '2'], 'paid' => '1']);
         self::assertStringNotContainsString('Move a booking', self::page(['session' => $session]), 'there is no other date');
 
-        $later = Timetable::addSession($this->product, $this->room, [self::meeting(7)], 4);
-        $small = Timetable::addSession($this->product, $this->room, [self::meeting(14)], 1);
+        $later = Timetable::addSession($this->product, $this->room, [new Meeting(time() + 604800, time() + 608400)], 4);
+        $small = Timetable::addSession($this->product, $this->room, [new Meeting(time() + 1209600, time() + 1213200)], 1);
         Prices::set($this->product, 0, $later, $kind, '35');
         $order = $this->orders()[0] ?? null;
         self::assertInstanceOf(\WC_Order::class, $order);
@@ -324,7 +325,8 @@ final class TimetablePageTest extends ShopTestCase
         self::assertInstanceOf(\WC_Order::class, $order);
         self::assertSame([$later], array_keys(Orders::seats($order)));
         self::assertSame(40.0, (float) $order->get_total(), 'the amount is for staff to change');
-        self::assertStringContainsString('was moved from 2100-01-05', $order->get_customer_order_notes()[0]->comment_content ?? '');
+        $notes = array_map(static fn(\stdClass $note): string => Stored::text($note->content), wc_get_order_notes(['order_id' => $order->get_id(), 'type' => 'customer']));
+        self::assertStringContainsString('was moved from 2100-01-05', implode("\n", $notes));
         self::assertStringContainsString('was moved by staff', self::page(['session' => (string) $later]));
         self::assertSame([], Check::differences());
     }

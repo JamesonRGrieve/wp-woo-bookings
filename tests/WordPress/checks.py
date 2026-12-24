@@ -46,7 +46,6 @@ foreach (['one', 'two', 'three'] as $day => $name) { // two sessions in one room
     $ids[$name] = [Timetable::addSession($course, $hall, $times), Timetable::addSession($course, $hall, $times, 5)];
 }
 $ids['free'] = [Timetable::addSession($course, $hall, $at(9))];
-$ids['goal'] = [Timetable::addSession($course, $hall, $at(10), 2)];
 update_option('sessions_move_hours', '0');
 update_option('woocommerce_coming_soon', 'no');
 update_option('woocommerce_default_country', 'CA:SK');
@@ -54,6 +53,15 @@ update_option('woocommerce_bacs_settings', ['enabled' => 'yes', 'title' => 'Bank
 wp_insert_post(['post_type' => 'page', 'post_status' => 'publish', 'post_name' => 'dates', 'post_title' => 'Dates',
     'post_content' => '[sessions]']);
 echo wp_json_encode($ids);
+"""
+
+# Customers move within the next year. Made late, because the page of the dates opens on the first month that has some.
+GOAL = r"""
+use Sessions\Meeting;
+use Sessions\Wp\Timetable;
+$old = Timetable::session(%d);
+$soon = new Meeting(time() + 604800, time() + 608400);
+echo Timetable::addSession($old->product, $old->room, [$soon], 2);
 """
 
 
@@ -97,7 +105,7 @@ class Visitor:
         """Buy one seat; what the form to move it needs."""
         self.choose(session, 1)
         answer = json.loads(self.pay(self.nonce())[1])
-        address = urllib.parse.urlsplit(answer["payment_result"]["redirect_url"])
+        address = urllib.parse.urlsplit(str(answer["payment_result"]["redirect_url"]))
         line = re.search(r'name="sessions_line" value="(\d+)"', self.ask(f"{address.path}?{address.query}")[1])
         return {"order": answer["order_id"], "key": answer["order_key"], "sessions_line": line[1] if line else ""}
 
@@ -193,7 +201,8 @@ class Checks:
 
     def moves(self) -> None:
         """Five people have booked and all want to move to a session with two seats."""
-        old, new = self.sessions["free"][0], self.sessions["goal"][0]
+        old = self.sessions["free"][0]
+        new = int(self.wp("eval", GOAL % old))
         people = self.visitors()[:5]
         bookings = [who.order(old) for who in people]
         pairs = zip(people, bookings, strict=True)
