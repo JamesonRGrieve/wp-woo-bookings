@@ -45,8 +45,8 @@ final class RemindersTest extends ShopTestCase
         Reminders::remind();
         Reminders::remind();
 
-        self::assertSame(['ann@example.org', 'bob@example.org'], array_column($this->letters, 0));
-        [, $subject, $text] = $this->letters[1] ?? ['', '', ''];
+        self::assertSame(['ann@example.org', 'bob@example.org'], array_column($this->written(), 0));
+        [, $subject, $text] = $this->written()[1] ?? ['', '', ''];
         self::assertSame('Reminder: First aid', $subject);
         self::assertStringContainsString('Hello Bob,', $text);
         self::assertStringContainsString('Hall', $text);
@@ -64,7 +64,7 @@ final class RemindersTest extends ShopTestCase
         $this->letters = [];
         Reminders::remind();
 
-        self::assertSame([], $this->letters);
+        self::assertSame([], $this->written());
     }
 
     public function testALetterThatCannotBeSent(): void
@@ -143,6 +143,16 @@ final class RemindersTest extends ShopTestCase
     private static function notes(\WC_Order $order): array
     {
         return array_values(array_map(static fn(\stdClass $note): mixed => $note->content, wc_get_order_notes(['order_id' => $order->get_id()])));
+    }
+
+    /**
+     * @return list<array{string, string, string}>
+     *
+     * @phpstan-impure
+     */
+    private function written(): array
+    {
+        return $this->letters;
     }
 
     private function post(mixed $sent, mixed $letter): bool

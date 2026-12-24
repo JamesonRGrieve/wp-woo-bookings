@@ -81,7 +81,7 @@ final class Reminders
 
     private static function key(int $session): string
     {
-        return wp_hash("sessions_calendar|{$session}");
+        return Stored::text(wp_hash("sessions_calendar|{$session}"));
     }
 
     private static function title(Session $session): string
