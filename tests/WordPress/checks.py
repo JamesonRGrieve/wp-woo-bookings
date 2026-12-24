@@ -86,6 +86,10 @@ EXTRA = """
 $lines = wc_get_order(%d)->get_items();
 echo wc_get_order((int) reset($lines)->get_meta('_sessions_move_open'))->get_checkout_payment_url();
 """
+HIDE = r"""
+Sessions\Wp\Timetable::hide(%d, true);
+echo Sessions\Wp\Calendar::address(Sessions\Wp\Timetable::session(%d));
+"""
 AMOUNTS = """
 $order = wc_get_order(%d);
 $lines = array_map(static fn($line): float => (float) $line->get_total(), $order->get_items());
@@ -296,6 +300,33 @@ class Checks:
         apart = self.wp("eval", "echo wp_json_encode(Sessions\\Wp\\Check::differences());")
         self.check("and has the seats it says", passed=apart == "[]", found=apart)
 
+    def update(self) -> None:
+        """Go back to the tables of the version before private sessions, and let the plugin update them."""
+        self.wp("db", "query", "ALTER TABLE wp_sessions_session DROP COLUMN secret")
+        self.wp("option", "update", "sessions_tables_version", "4")
+        self.visitors()[0].ask("/")
+        columns = self.wp("db", "query", "SHOW COLUMNS FROM wp_sessions_session LIKE 'secret'", "--skip-column-names")
+        self.check("an update adds what is missing", passed=columns.startswith("secret"), found=columns)
+        kept = int(self.wp("db", "query", "SELECT COUNT(*) FROM wp_sessions_session", "--skip-column-names"))
+        self.check("and keeps the sessions", passed=kept >= sum(map(len, self.sessions.values())), found=kept)
+
+    def private(self) -> None:
+        """Only who has the link sees a private session and can book it."""
+        session = int(self.wp("eval", GOAL % (self.sessions["free"][0], 10)))
+        link = urllib.parse.urlsplit(self.wp("eval", HIDE % (session, session)))
+        stranger, guest = self.visitors()[:2]
+        radio = f'name="sessions_session" value="{session}"'
+        listed = [radio in stranger.ask(path)[1] for path in ("/?pagename=dates", link.path)]
+        self.check("nobody sees a private session", passed=listed == [False, False], found=listed)
+        page = guest.ask(f"{link.path}?{link.query}")[1]
+        self.check("except with its link", passed=radio in page, found=page[-600:])
+        stranger.choose(session, 1)
+        secret = urllib.parse.parse_qs(link.query).get("sessions_key", [""])[0]
+        form = {"sessions_session": session, "sessions_seats": 1, "sessions_key": secret}
+        guest.ask("/", urllib.parse.urlencode(form).encode())
+        carts = [stranger.seats(), guest.seats()]
+        self.check("and books it only with that", passed=carts == [0, 1], found=carts)
+
     def requests(self) -> None:
         """Three people want one of two seats that staff confirm first."""
         session = int(self.wp("eval", ASKS))
@@ -340,6 +371,8 @@ def main() -> int:
     checks.moves()
     checks.fees()
     checks.parts()
+    checks.update()
+    checks.private()
     checks.requests()
     checks.log()
     print(f"{checks.failed} failed")
