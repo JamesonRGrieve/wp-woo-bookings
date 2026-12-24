@@ -132,6 +132,43 @@ final class Timetable
         return $made;
     }
 
+    /**
+     * Plans in another room what begins between two moments in this one, at the same time on the clock, all or none. A
+     * private session gets a link of its own.
+     *
+     * @return list<int> the new ones
+     */
+    public static function copy(Room $from, Room $to, int $start, int $end): array
+    {
+        return Tables::together(static function () use ($from, $to, $start, $end): array {
+            Tables::rows('SELECT id FROM %i WHERE id = %d FOR UPDATE', Tables::name('room'), $to->id);
+            $there = array_map(static fn(Session $session): string => "{$session->product}|{$session->start()}", self::between($start - 172800, $end + 172800, 0, $to->id)); // other clocks are at most 26 hours apart
+            $made = [];
+            foreach (self::between($start, $end, 0, $from->id) as $session) {
+                $meetings = array_map(static fn(Meeting $meeting): Meeting => self::there($meeting, $from, $to), $session->meetings);
+                if ($session->start() < $start || in_array("{$session->product}|{$meetings[0]->start}", $there, true)) {
+                    continue;
+                }
+                $id = self::insert($session->product, $to->id, $to->zone, $meetings, $session->most, $session->over, $session->secret !== '');
+                // The new ones cost the same, unless the new room has a price. What is there already keeps its price.
+                $prices = Prices::given($session->product, 0, $session->id) + array_diff_key(Prices::given($session->product, $from->id, 0), Prices::given($session->product, $to->id, 0));
+                foreach ($prices as $kind => $price) {
+                    Prices::set($session->product, 0, $id, $kind, $price);
+                }
+                $made[] = $id;
+            }
+
+            return $made;
+        });
+    }
+
+    private static function there(Meeting $meeting, Room $from, Room $to): Meeting
+    {
+        $start = (new \DateTimeImmutable(Clocks::read($meeting->start, $from->zone), $to->zone))->getTimestamp();
+
+        return new Meeting($start, $start + $meeting->end - $meeting->start);
+    }
+
     /** @param non-empty-list<Meeting> $meetings */
     private static function insert(int $product, int $room, \DateTimeZone $zone, array $meetings, ?int $most, bool $over, bool $private): int
     {

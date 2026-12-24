@@ -29,6 +29,7 @@ final class TimetablePage
         PricesPage::register();
         Desk::register();
         Retime::register();
+        Bulk::register();
     }
 
     /** @return array<string, int|string> */
@@ -170,6 +171,8 @@ final class TimetablePage
             self::roomForm(Stored::number($_GET['room']));
         } elseif (isset($_GET['plan'])) {
             self::planForm();
+        } elseif (isset($_GET['bulk'])) {
+            Bulk::show();
         } elseif (isset($_GET['history'])) {
             echo '<h1>' . esc_html__('History', 'wp-woo-bookings') . '</h1>' . History::table();
         } elseif (isset($_GET['check'])) {
@@ -209,6 +212,7 @@ final class TimetablePage
         $rooms = Timetable::rooms();
         echo '<h1 class="wp-heading-inline">' . esc_html__('Bookings', 'wp-woo-bookings') . '</h1> '
             . ($rooms === [] ? '' : Screen::link(['plan' => 1], __('Plan sessions', 'wp-woo-bookings'), 'page-title-action'))
+            . ($rooms === [] ? '' : ' ' . Screen::link(['bulk' => 1], __('Add many', 'wp-woo-bookings'), 'page-title-action'))
             . ' ' . Screen::link(['room' => 0], __('Add a room', 'wp-woo-bookings'), 'page-title-action')
             . ' ' . Screen::link(['history' => 1], __('History', 'wp-woo-bookings'), 'page-title-action')
             . ' ' . Screen::link(['check' => 1], __('Check the orders', 'wp-woo-bookings'), 'page-title-action');

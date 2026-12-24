@@ -24,7 +24,7 @@ use Sessions\Wp\TimetablePage;
 
 final class TimetablePageTest extends ShopTestCase
 {
-    private const ACTIONS = ['sessions_room', 'sessions_plan', 'sessions_change', 'sessions_remove', 'sessions_rules', 'sessions_prices', 'sessions_book', 'sessions_move', 'sessions_retime'];
+    private const ACTIONS = ['sessions_room', 'sessions_plan', 'sessions_change', 'sessions_remove', 'sessions_rules', 'sessions_prices', 'sessions_book', 'sessions_move', 'sessions_retime', 'sessions_list', 'sessions_copy'];
 
     private string $target = '';
 
@@ -212,6 +212,77 @@ final class TimetablePageTest extends ShopTestCase
         $this->send('sessions_retime', ['time' => ['12:00']] + $sent);
         self::assertStringEndsWith('result=saved', $this->target, 'after the other one there is room');
         self::assertSame([987654 => 2], Ledger::orders($this->class));
+    }
+
+    public function testAListFromASpreadsheet(): void
+    {
+        self::assertStringContainsString('Add many sessions', self::page(['bulk' => '1']));
+        $product = wc_get_product($this->product);
+        self::assertInstanceOf(\WC_Product::class, $product);
+        $product->set_sku('AID-1');
+        $product->save();
+        $good = "Product,Room,Day,Time,Length,Most\nAID-1,Hall,2100-03-02,9:00,180,4\n\nAID-1;Hall;2100-03-03;10:00:00;60\nAID-1\tHall\t2100-03-04\t11:00\t60\t";
+        foreach (['Nothing', 'AID-1,Attic,2100-03-02,09:00,60', 'AID-1,Hall,2100-02-30,09:00,60', 'AID-1,Hall,2100-03-02,nine,60', 'AID-1,Hall,2100-03-02,09:00,0', 'AID-1,Hall,2100-03-02,09:00,60,few', ',Hall,2100-03-02,09:00,60'] as $bad) {
+            $this->send('sessions_list', ['list' => "{$good}\n{$bad}"]);
+            self::assertStringContainsString('lines=6', $this->target, $bad);
+        }
+        self::assertSame([], Timetable::between(self::START + 50 * 86400, self::START + 70 * 86400), 'all or none');
+        $html = self::page(['bulk' => '1', 'lines' => '6']);
+        self::assertStringContainsString('Please check these lines: 6', $html);
+        self::assertStringContainsString('AID-1,Hall,2100-03-02,9:00,180,4', $html, 'nobody types it again');
+        $this->send('sessions_list', ['list' => '']);
+        self::assertStringContainsString('result=wrong', $this->target);
+
+        $this->send('sessions_list', ['list' => $good]);
+        self::assertStringEndsWith('month=2100-03&result=planned&count=3', $this->target);
+        $made = Timetable::between(self::START + 50 * 86400, self::START + 70 * 86400);
+        self::assertSame([4, null, null], array_map(static fn(Session $session): ?int => $session->most, $made));
+        self::assertSame([180, 60, 60], array_map(static fn(Session $session): int => intdiv($session->end() - $session->start(), 60), $made));
+        $this->send('sessions_list', ['list' => $good]);
+        self::assertStringEndsWith('count=0', $this->target, 'not twice');
+    }
+
+    public function testAProductByItsName(): void
+    {
+        $name = 'Rescue ' . $this->product;
+        $rescue = self::product($name);
+        $this->send('sessions_list', ['list' => "{$name},Hall,2100-03-02,09:00,60"]);
+        self::assertStringEndsWith('count=1', $this->target);
+        self::assertTrue(Timetable::sells($rescue));
+        self::product($name);
+        $this->send('sessions_list', ['list' => "{$name},Hall,2100-03-03,09:00,60"]);
+        self::assertStringContainsString('lines=1', $this->target, 'two have that name');
+    }
+
+    public function testCopyingARoom(): void
+    {
+        $far = Timetable::addRoom('Harbour', 8, '', new \DateTimeZone('Asia/Tokyo'));
+        $both = Timetable::addSession($this->product, $this->room, [self::meeting(1), self::meeting(2)], 5, true, true);
+        Timetable::addSession($this->product, $this->room, [self::meeting(9)]);
+        Prices::set($this->product, 0, $both, 0, '25');
+        Prices::set($this->product, $this->room, 0, 0, '12');
+        Ledger::book(987654, $both, [101 => 2], '');
+        $sent = ['room' => (string) $this->room, 'to' => (string) $far, 'from' => '2100-01-05', 'until' => '2100-01-07'];
+        foreach ([['to' => (string) $this->room], ['to' => '987654'], ['until' => '2100-01-04'], ['from' => 'soon']] as $wrong) {
+            $this->send('sessions_copy', $wrong + $sent);
+            self::assertStringContainsString('result=wrong', $this->target);
+        }
+
+        $this->send('sessions_copy', $sent);
+        self::assertStringEndsWith('month=2100-01&result=planned&count=2', $this->target);
+        $made = Timetable::between(0, self::START * 2, 0, $far);
+        self::assertSame([6, 5], array_map(static fn(Session $session): ?int => $session->most, $made));
+        self::assertSame([false, true], array_map(static fn(Session $session): bool => $session->over, $made));
+        self::assertSame(['2100-01-05 09:00', '2100-01-06 09:00', '2100-01-07 09:00'], array_column(Tables::rows('SELECT m.clock FROM %i m JOIN %i s ON s.id = m.session WHERE s.room = %d ORDER BY m.start_at', Tables::name('meeting'), Tables::name('session'), $far), 'clock'));
+        $copy = $made[1] ?? self::fail();
+        self::assertNotContains($copy->secret, ['', Timetable::session($both)?->secret]);
+        $first = $made[0] ?? self::fail();
+        self::assertSame([[0 => '12'], [0 => '25'], []], [Prices::given($this->product, 0, $first->id), Prices::given($this->product, 0, $copy->id), Prices::given($this->product, $far, 0)], 'the room itself gets none');
+        self::assertStringContainsString('Sessions were copied from Hall to Harbour', self::page(['history' => '1']));
+        self::assertSame([], Ledger::orders($copy->id));
+
+        $this->send('sessions_copy', $sent);
+        self::assertStringEndsWith('count=0', $this->target, 'not twice');
     }
 
     public function testRemovingASession(): void
