@@ -40,7 +40,8 @@ contained() { podman run --cgroups=disabled --network host "$@"; }
 cleanup() {
 	contained --rm -v "$job:/var/www/html" "$WP_IMAGE" cat /var/www/html/wp-content/debug.log >"$result/debug.log" 2>/dev/null
 	podman rm -f -v -t 5 "$job-web" "$job-web2" "$job-cache0" "$job-cache1" "$job-db" >/dev/null 2>&1
-	command podman unshare rm -rf "$store"
+	# podman can still be busy with the last of its folders.
+	command podman unshare rm -rf "$store" 2>/dev/null || { sleep 10; command podman unshare rm -rf "$store"; }
 }
 trap cleanup EXIT
 trap 'exit 143' TERM INT

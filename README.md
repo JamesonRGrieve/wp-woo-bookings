@@ -6,7 +6,8 @@ pay like for any other product. No seat is sold twice. Free, without a paid tier
 ## What it does
 
 - **Sessions**: each date is a session of its own, with its product, its room and its number of seats. Plan a single one,
-  or a whole season from weekdays and times. After that you can change or remove every session by itself.
+  or a whole season from weekdays and times, also many on one day with a break between them, such as appointments of half
+  an hour with one seat each. After that you can change or remove every session by itself.
 - **Private sessions** for a company or a school: nobody sees them without the link, which you find on the page of the session.
 - **Rooms** with a number of people, an address and a time zone. Two classes in one room at the same time share its seats.
 - **Prices for each kind of person**, such as adult and child, and others for a room or a single session.
@@ -18,7 +19,8 @@ pay like for any other product. No seat is sold twice. Free, without a paid tier
   only moves once it is paid. When only some of the people move, the order gets a second line for them.
 - **Bookings that you confirm first**, for the products you choose. The places are kept at once; the customer gets a link to
   pay when you say yes, and pays nothing when you say no.
-- **Reminders** by email the day before, to the buyer and to everybody who comes, with a file for their calendar.
+- **Reminders** by email the day before, to the buyer and to everybody who comes, with a file for their calendar
+  and a text of your own, such as your terms for cancelling.
 - **Staff** book for somebody who calls or stands at the desk, and move a booking to another date.
 - **Change the day, the time or the room** of a session that people booked already, or give it more days: everybody keeps
   their places, their orders say the new time, and they get an email.

@@ -37,6 +37,40 @@ final class ScheduleTest extends TestCase
         self::assertSame([], self::starts(new Schedule([5], '23:00', 90, '2027-01-02', '2027-01-01')));
     }
 
+    public function testMoreOnOneDay(): void
+    {
+        $day = ['2027-01-01', '2027-01-01'];
+        self::assertSame(['2027-01-01 09:00 EST', '2027-01-01 09:40 EST', '2027-01-01 10:20 EST'], self::starts(new Schedule([5], '09:00', 30, ...$day, close: '11:00', pause: 10)));
+        self::assertSame(['2027-01-01 22:00 EST', '2027-01-01 23:00 EST'], self::starts(new Schedule([5], '22:00', 60, ...$day, close: '00:00')), 'until midnight');
+        self::assertCount(2, self::starts(new Schedule([5, 6], '09:00', 60, '2027-01-01', '2027-01-02', close: '10:00')), 'one on each day');
+    }
+
+    public function testMoreOnTheDayTheClocksChange(): void
+    {
+        self::assertSame(
+            ['2027-03-14 01:00 EST', '2027-03-14 03:00 EDT', '2027-03-14 04:00 EDT'],
+            self::starts(new Schedule([7], '01:00', 60, '2027-03-14', '2027-03-14', close: '05:00')),
+            'nothing begins twice',
+        );
+    }
+
+    /** @return iterable<string, array{string, int}> */
+    public static function days(): iterable
+    {
+        yield 'over before it starts' => ['08:00', 0];
+        yield 'too short for one' => ['09:59', 0];
+        yield 'no time' => ['late', 0];
+        yield 'less than no pause' => ['12:00', -1];
+        yield 'too many' => ['23:00', 0];
+    }
+
+    #[DataProvider('days')]
+    public function testADayThatCannotBe(string $close, int $pause): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        (new Schedule([1, 2, 3, 4, 5, 6, 7], '09:00', 60, '2027-01-01', '2027-12-31', close: $close, pause: $pause))->meetings(new \DateTimeZone('UTC'));
+    }
+
     /** @return iterable<string, array{string, string, string, int, int}> */
     public static function impossible(): iterable
     {

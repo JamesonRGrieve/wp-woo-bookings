@@ -123,12 +123,15 @@ final class TimetablePageTest extends ShopTestCase
         $this->send('sessions_plan', ['days' => ['5'], 'until' => '', 'from' => '2100-03-05', 'most' => ''] + $fields);
         self::assertStringEndsWith('count=1', $this->target);
         self::assertCount(1, array_filter(Timetable::between(4107542400, 4110220800), static fn(Session $session): bool => $session->most === null));
+
+        $this->send('sessions_plan', ['days' => ['6'], 'until' => '', 'from' => '2100-03-06', 'time' => '09:00', 'length' => '30', 'close' => '12:00', 'pause' => '15'] + $fields);
+        self::assertStringEndsWith('count=4', $this->target);
     }
 
     public function testAPlanThatCannotBe(): void
     {
         $fields = ['product' => (string) $this->product, 'room' => (string) $this->room, 'days' => ['1'], 'time' => '18:00', 'length' => '90', 'from' => '2100-03-01', 'weeks' => '1'];
-        foreach ([['product' => '0'], ['days' => []], ['time' => '25:00'], ['room' => '987654'], ['length' => '0']] as $wrong) {
+        foreach ([['product' => '0'], ['days' => []], ['time' => '25:00'], ['room' => '987654'], ['length' => '0'], ['close' => '18:30']] as $wrong) {
             $this->send('sessions_plan', $wrong + $fields);
             self::assertStringEndsWith('plan=1&result=wrong', $this->target);
         }
@@ -318,7 +321,12 @@ final class TimetablePageTest extends ShopTestCase
         $this->send('sessions_rules', ['fee' => '-']);
         self::assertSame(['', ''], [Rules::get(Rules::PRICES), Rules::get(Rules::FEE)]);
 
+        $this->send('sessions_rules', ['note' => "Cancel <b>two days</b> before.\nBring a pen & paper."]);
+        self::assertSame("Cancel two days before.\nBring a pen & paper.", Rules::get(Rules::NOTE));
+        self::assertStringContainsString("before.\nBring a pen &amp; paper.</textarea>", self::page());
+
         $this->send('sessions_rules', []);
+        self::assertSame('', Rules::get(Rules::NOTE));
         self::assertSame(['', ''], [Rules::get(Rules::MOVE), Rules::get(Rules::CANCEL)]);
     }
 

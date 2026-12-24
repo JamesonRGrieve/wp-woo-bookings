@@ -152,7 +152,8 @@ final class Reminders
             . '<li><strong>' . esc_html(self::title($session)) . '</strong></li><li>' . esc_html(Words::at($session, $room)) . '</li>'
             . ($room === null ? '' : '<li>' . esc_html($room->place()) . '</li>')
             . '</ul><p><a href="' . esc_url(self::address($session->id)) . '">' . esc_html__('Add it to your calendar', 'wp-woo-bookings') . '</a></p>'
-            . implode('', array_map(static fn(string $address): string => '<p><a href="' . esc_url($address) . '">' . esc_html__('Your ticket', 'wp-woo-bookings') . '</a></p>', $tickets));
+            . implode('', array_map(static fn(string $address): string => '<p><a href="' . esc_url($address) . '">' . esc_html__('Your ticket', 'wp-woo-bookings') . '</a></p>', $tickets))
+            . wpautop(esc_html(Rules::get(Rules::NOTE)));
         $mailer = WC()->mailer();
 
         return $mailer->send($email, $subject, $mailer->wrap_message($subject, $text));

@@ -34,6 +34,9 @@ final class Rules
     /** Whether everybody who comes gets a letter as soon as the buyer gives their address. */
     public const GREET = 'sessions_greet';
 
+    /** What every reminder and letter to somebody who comes also says. */
+    public const NOTE = 'sessions_note';
+
     /** Whether customers get tickets. */
     public const TICKETS = 'sessions_tickets';
 
@@ -44,16 +47,18 @@ final class Rules
     public const FEE = 'sessions_move_fee';
     public const FEE_HOURS = 'sessions_move_fee_hours';
 
-    /** @param self::AHEAD|self::ALERT|self::CANCEL|self::CLOSE|self::FEE|self::FEE_HOURS|self::GREET|self::MOVE|self::PRICES|self::ROSTER|self::TICKETS|self::WAIT $rule */
+    /** @param self::AHEAD|self::ALERT|self::CANCEL|self::CLOSE|self::FEE|self::FEE_HOURS|self::GREET|self::MOVE|self::NOTE|self::PRICES|self::ROSTER|self::TICKETS|self::WAIT $rule */
     public static function set(string $rule, string $number): void
     {
-        $given = $rule === self::FEE
-            ? str_replace(Prices::NOT, '', Prices::amount($number) ?? '')
-            : ($number === '' ? '' : (string) max(0, Stored::number($number)));
+        $given = match (true) {
+            $rule === self::FEE => str_replace(Prices::NOT, '', Prices::amount($number) ?? ''),
+            $rule === self::NOTE, $number === '' => $number,
+            default => (string) Stored::number($number),
+        };
         update_option($rule, $given);
     }
 
-    /** @param self::AHEAD|self::ALERT|self::CANCEL|self::CLOSE|self::FEE|self::FEE_HOURS|self::GREET|self::MOVE|self::PRICES|self::ROSTER|self::TICKETS|self::WAIT $rule */
+    /** @param self::AHEAD|self::ALERT|self::CANCEL|self::CLOSE|self::FEE|self::FEE_HOURS|self::GREET|self::MOVE|self::NOTE|self::PRICES|self::ROSTER|self::TICKETS|self::WAIT $rule */
     public static function get(string $rule): string
     {
         return Stored::text(get_option($rule, ''));

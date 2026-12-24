@@ -10,6 +10,7 @@ use Sessions\Meeting;
 use Sessions\Stored;
 use Sessions\Wp\Ledger;
 use Sessions\Wp\Reminders;
+use Sessions\Wp\Rules;
 use Sessions\Wp\Tables;
 use Sessions\Wp\Timetable;
 
@@ -54,6 +55,18 @@ final class RemindersTest extends ShopTestCase
         self::assertStringContainsString('sessions_calendar=', $text);
         self::assertStringNotContainsString($order->get_order_key(), $text, 'whoever comes may not open the order');
         self::assertContains('Reminder sent.', self::notes($order));
+    }
+
+    public function testItSaysWhatTheShopOwnerWants(): void
+    {
+        update_option(Rules::NOTE, "Park behind the house.\n\nCancel <2 days before.");
+        $this->order($this->soon(3600));
+        $this->written();
+        Reminders::remind();
+        delete_option(Rules::NOTE);
+        $text = $this->written()[0][2] ?? '';
+        self::assertStringContainsString('<p>Park behind the house.</p>', $text);
+        self::assertStringContainsString('<p>Cancel &lt;2 days before.</p>', $text);
     }
 
     public function testOnlyWhatBeginsSoon(): void

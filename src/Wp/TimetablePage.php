@@ -80,7 +80,7 @@ final class TimetablePage
         $except = preg_split('/[\s,;]+/', Screen::sent('except'), -1, PREG_SPLIT_NO_EMPTY);
         $from = Screen::sent('from');
         try {
-            $schedule = new Schedule($days, Screen::sent('time'), Stored::number($_POST['length'] ?? 0), $from, Screen::sent('until') ?: $from, Stored::number($_POST['weeks'] ?? 1), $except === false ? [] : $except);
+            $schedule = new Schedule($days, Screen::sent('time'), Stored::number($_POST['length'] ?? 0), $from, Screen::sent('until') ?: $from, Stored::number($_POST['weeks'] ?? 1), $except === false ? [] : $except, Screen::sent('close'), Stored::number($_POST['pause'] ?? 0));
             $made = Timetable::plan($product->get_id(), Stored::number($_POST['room'] ?? 0), $schedule, self::most(), isset($_POST['over']), isset($_POST['private']));
         } catch (\InvalidArgumentException) {
             return ['plan' => 1, 'result' => 'wrong'];
@@ -138,10 +138,10 @@ final class TimetablePage
     /** @return array<string, int|string> */
     private static function rules(): array
     {
-        $rules = ['close' => Rules::CLOSE, 'ahead' => Rules::AHEAD, 'move' => Rules::MOVE, 'cancel' => Rules::CANCEL, 'prices' => Rules::PRICES, 'fee' => Rules::FEE, 'fee_hours' => Rules::FEE_HOURS, 'alert' => Rules::ALERT, 'roster' => Rules::ROSTER, 'wait' => Rules::WAIT, 'tickets' => Rules::TICKETS, 'greet' => Rules::GREET];
+        $rules = ['close' => Rules::CLOSE, 'ahead' => Rules::AHEAD, 'move' => Rules::MOVE, 'cancel' => Rules::CANCEL, 'prices' => Rules::PRICES, 'fee' => Rules::FEE, 'fee_hours' => Rules::FEE_HOURS, 'alert' => Rules::ALERT, 'roster' => Rules::ROSTER, 'wait' => Rules::WAIT, 'tickets' => Rules::TICKETS, 'greet' => Rules::GREET, 'note' => Rules::NOTE];
         History::watch(0, __('Rules', 'wp-woo-bookings'), static fn(): array => array_map(Rules::get(...), $rules), static function () use ($rules): void {
             foreach ($rules as $field => $rule) {
-                Rules::set($rule, Screen::sent($field));
+                Rules::set($rule, $rule === Rules::NOTE ? sanitize_textarea_field(Stored::text(wp_unslash($_POST[$field] ?? ''))) : Screen::sent($field));
             }
         });
 
@@ -277,6 +277,7 @@ final class TimetablePage
                 __('Tickets with a code to scan', 'wp-woo-bookings') => '<label><input type="checkbox" name="tickets" value="1"' . checked(Rules::get(Rules::TICKETS), '1', false) . '> ' . esc_html__('Customers get a ticket for each place. Scan it with the camera of a phone that is signed in here to check somebody in.', 'wp-woo-bookings') . '</label>',
                 __('Waiting list for full sessions: keep free places so many hours for the next in line (empty for no list)', 'wp-woo-bookings') => Screen::input('wait', Rules::get(Rules::WAIT), 'min="1" class="small-text"', 'number'),
                 __('Email instructors who comes, so many hours before (empty for never)', 'wp-woo-bookings') => Screen::input('roster', Rules::get(Rules::ROSTER), 'min="0" class="small-text"', 'number'),
+                __('In every letter about a session, such as your terms for cancelling or how to get there', 'wp-woo-bookings') => '<textarea name="note" rows="4" class="large-text">' . esc_textarea(Rules::get(Rules::NOTE)) . '</textarea>',
             ]);
     }
 
@@ -344,6 +345,8 @@ final class TimetablePage
                 __('Weekdays', 'wp-woo-bookings') => $days,
                 __('Starts at', 'wp-woo-bookings') => Screen::input('time', '09:00', 'required', 'time'),
                 __('Length in minutes', 'wp-woo-bookings') => Screen::input('length', '60', 'min="1" required class="small-text"', 'number'),
+                __('More on the same day, until (empty for one a day)', 'wp-woo-bookings') => Screen::input('close', '', '', 'time'),
+                __('Minutes between them', 'wp-woo-bookings') => Screen::input('pause', '0', 'min="0" class="small-text"', 'number'),
                 __('First day', 'wp-woo-bookings') => Screen::input('from', '', 'required', 'date'),
                 __('Last day', 'wp-woo-bookings') => Screen::input('until', '', '', 'date'),
                 __('Every how many weeks', 'wp-woo-bookings') => Screen::input('weeks', '1', 'min="1" required class="small-text"', 'number'),

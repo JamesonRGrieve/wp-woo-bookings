@@ -20,6 +20,8 @@ final readonly class Schedule
      * @param string              $until  last day, which counts too
      * @param int                 $weeks  1 for every week, 2 for every second one, counted from the week of the first day
      * @param list<string>        $except days without a session, such as holidays
+     * @param string              $close  more of them on the same day, the last one over by this time; empty for one a day
+     * @param int                 $pause  minutes between those
      */
     public function __construct(
         public array $days,
@@ -29,8 +31,10 @@ final readonly class Schedule
         public string $until,
         public int $weeks = 1,
         public array $except = [],
+        public string $close = '',
+        public int $pause = 0,
     ) {
-        if ($length < 1 || $weeks < 1) {
+        if ($length < 1 || $weeks < 1 || $pause < 0) {
             throw new \InvalidArgumentException('A schedule needs a length and a number of weeks.');
         }
     }
@@ -47,7 +51,7 @@ final readonly class Schedule
         // Days are counted in UTC, because in some places midnight doesn't exist on the day the clocks change.
         $first = self::read($this->from, '00:00');
         $last = self::read($this->until, '00:00');
-        self::read($this->from, $this->time);
+        $times = $this->times();
         $monday = $first->modify('monday this week');
         $meetings = [];
         for ($day = $first; $day <= $last; $day = $day->modify('+1 day')) {
@@ -55,14 +59,49 @@ final readonly class Schedule
             if ($week % $this->weeks !== 0 || !in_array((int) $day->format('N'), $this->days, true) || in_array($day->format('Y-m-d'), $this->except, true)) {
                 continue;
             }
-            if (count($meetings) === self::MOST) {
-                throw new \InvalidArgumentException('Too many sessions at once.');
+            $over = 0;
+            foreach ($times as $time) {
+                $start = (new \DateTimeImmutable("{$day->format('Y-m-d')} {$time}", $zone))->getTimestamp();
+                // In the hour that is skipped when the clocks change, two of them would begin at the same moment.
+                if ($start < $over) {
+                    continue;
+                }
+                if (count($meetings) === self::MOST) {
+                    throw new \InvalidArgumentException('Too many sessions at once.');
+                }
+                $over = $start + $this->length * 60;
+                $meetings[] = new Meeting($start, $over);
             }
-            $start = (new \DateTimeImmutable("{$day->format('Y-m-d')} {$this->time}", $zone))->getTimestamp();
-            $meetings[] = new Meeting($start, $start + $this->length * 60);
         }
 
         return $meetings;
+    }
+
+    /**
+     * When it starts on each of its days.
+     *
+     * @return non-empty-list<string>
+     */
+    private function times(): array
+    {
+        $first = self::minutes($this->time);
+        $last = $this->close === '' ? $first : (self::minutes($this->close) ?: 1440) - $this->length; // 00:00 is the end of the day
+        if ($last < $first) {
+            throw new \InvalidArgumentException('There is no time for even one.');
+        }
+        $times = [$this->time];
+        for ($start = $first + $this->length + $this->pause; $start <= $last; $start += $this->length + $this->pause) {
+            $times[] = sprintf('%02d:%02d', intdiv($start, 60), $start % 60);
+        }
+
+        return $times;
+    }
+
+    private static function minutes(string $time): int
+    {
+        $read = self::read('2100-01-01', $time);
+
+        return 60 * (int) $read->format('G') + (int) $read->format('i');
     }
 
     private static function read(string $day, string $time): \DateTimeImmutable
