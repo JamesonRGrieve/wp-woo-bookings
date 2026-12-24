@@ -328,6 +328,8 @@ final class TimetablePageTest extends ShopTestCase
         self::assertSame([$order->get_id() => 2], Ledger::orders($this->class), 'nothing was changed');
 
         self::assertStringContainsString("<option value=\"{$line}-1\">", $page);
+        $this->send('sessions_move', ['session' => $session, 'line' => "{$line}-2", 'to' => (string) $later]);
+        self::assertSame([$order->get_id() => 2], Ledger::orders($this->class), 'there are only the places 0 and 1');
         $this->send('sessions_move', ['session' => $session, 'line' => "{$line}-1", 'to' => (string) $later]);
         self::assertSame([[$order->get_id() => 1], [$order->get_id() => 1]], [Ledger::orders($this->class), Ledger::orders($later)]);
         $this->send('sessions_move', ['session' => $session, 'line' => $line, 'to' => (string) $later]);
