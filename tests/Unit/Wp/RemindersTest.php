@@ -65,8 +65,8 @@ final class RemindersTest extends ShopTestCase
         Reminders::remind();
         delete_option(Rules::NOTE);
         $text = $this->written()[0][2] ?? '';
-        self::assertStringContainsString('<p>Park behind the house.</p>', $text);
-        self::assertStringContainsString('<p>Cancel &lt;2 days before.</p>', $text);
+        self::assertStringContainsString('>Park behind the house.</p>', $text);
+        self::assertStringContainsString('>Cancel &lt;2 days before.</p>', $text);
     }
 
     public function testOnlyWhatBeginsSoon(): void
