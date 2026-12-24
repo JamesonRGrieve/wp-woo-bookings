@@ -163,6 +163,13 @@ final class TimetablePageTest extends ShopTestCase
         self::assertStringEndsWith('result=removed', $this->target);
     }
 
+    public function testItSaysHowItWent(): void
+    {
+        foreach (['saved' => 'Saved.', 'removed' => 'Removed.', 'refused' => 'open the page again'] as $result => $text) {
+            self::assertStringContainsString($text, self::page(['result' => $result]));
+        }
+    }
+
     /** @return iterable<string, array{bool, string}> */
     public static function strangers(): iterable
     {
