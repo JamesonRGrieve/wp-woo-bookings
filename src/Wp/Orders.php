@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace Sessions\Wp;
 
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
+use Sessions\Kind;
 use Sessions\Session;
 use Sessions\Stored;
 
@@ -50,11 +51,30 @@ final class Orders
             return;
         }
         self::put($item, $session);
-        $kind = Prices::of($session)[Cart::kind($line)] ?? null;
+        self::label($item, Prices::of($session)[Cart::kind($line)] ?? null);
+    }
+
+    /** Who the seats of a line are for, when that makes a difference. */
+    public static function label(\WC_Order_Item_Product $item, ?Kind $kind): void
+    {
         foreach (Words::whom($kind) as ['key' => $name, 'value' => $value]) {
-            $item->add_meta_data(self::KIND, (string) Cart::kind($line), true);
+            $item->add_meta_data(self::KIND, (string) ($kind->id ?? 0), true);
             $item->add_meta_data($name, $value, true);
         }
+    }
+
+    /** Holds the seats of an order that staff made; false when there are not enough. */
+    public static function reserve(\WC_Order $order): bool
+    {
+        // Its own name, or the holds of two of these orders would replace each other.
+        $order->update_meta_data(self::CART, 'order-' . $order->get_id());
+        $order->save_meta_data();
+        $full = self::hold($order);
+        foreach ($full === [] ? [] : array_keys(self::seats($order)) as $session) {
+            Ledger::release('order-' . $order->get_id(), $session);
+        }
+
+        return $full === [];
     }
 
     /** Who the seats of a line are for; 0 for anybody. */

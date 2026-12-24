@@ -27,6 +27,7 @@ final class TimetablePage
         Screen::answer('sessions_remove', self::remove(...));
         Screen::answer('sessions_rules', self::rules(...));
         PricesPage::register();
+        Desk::register();
     }
 
     /** @return array<string, int|string> */
@@ -150,6 +151,7 @@ final class TimetablePage
             'removed' => ['success', __('Removed.', 'wp-woo-bookings')],
             /* translators: %d: a number of sessions */
             'planned' => ['success', sprintf(_n('%d session was added.', '%d sessions were added.', $count, 'wp-woo-bookings'), $count) . ' ' . __('What was planned at the same time already is not added twice.', 'wp-woo-bookings')],
+            'full' => ['error', __('There are not enough seats left, so nothing was booked.', 'wp-woo-bookings')],
             'booked' => ['error', __('Somebody booked this session or has it in a cart, so it is still there. Cancel or change those orders first.', 'wp-woo-bookings')],
             'wrong' => ['error', __('Nothing was saved. Please check what you filled in.', 'wp-woo-bookings')],
             'refused' => ['error', __('Nothing was saved. Please open the page again and try once more.', 'wp-woo-bookings')],
@@ -308,6 +310,7 @@ final class TimetablePage
             . '<p>' . Screen::link(['prices' => $session->product], __('All prices of this product', 'wp-woo-bookings'), '') . '</p>'
             . '<h2>' . esc_html__('Who booked', 'wp-woo-bookings') . '</h2>'
             . Screen::table([__('Name', 'wp-woo-bookings'), __('Email', 'wp-woo-bookings'), __('Seats', 'wp-woo-bookings'), __('Who comes', 'wp-woo-bookings'), __('Order', 'wp-woo-bookings')], $rows, __('Nobody yet.', 'wp-woo-bookings'))
+            . Desk::form($session)
             . ($rows === [] ? Screen::form('sessions_remove', ['session' => $id], [], __('Remove this session', 'wp-woo-bookings')) : '');
     }
 

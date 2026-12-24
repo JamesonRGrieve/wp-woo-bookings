@@ -10,7 +10,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Sessions\Kind;
 use Sessions\Room;
 use Sessions\Session;
+use Sessions\Stored;
 use Sessions\Wp\Ledger;
+use Sessions\Wp\Orders;
 use Sessions\Wp\Prices;
 use Sessions\Wp\Rules;
 use Sessions\Wp\Tables;
@@ -19,7 +21,7 @@ use Sessions\Wp\TimetablePage;
 
 final class TimetablePageTest extends ShopTestCase
 {
-    private const ACTIONS = ['sessions_room', 'sessions_plan', 'sessions_change', 'sessions_remove', 'sessions_rules', 'sessions_prices'];
+    private const ACTIONS = ['sessions_room', 'sessions_plan', 'sessions_change', 'sessions_remove', 'sessions_rules', 'sessions_prices', 'sessions_book'];
 
     private string $target = '';
 
@@ -249,6 +251,44 @@ final class TimetablePageTest extends ShopTestCase
         self::assertStringContainsString("name=\"price[{$child}]\"", self::page(['session' => (string) $this->class]));
     }
 
+    public function testStaffBookForSomebody(): void
+    {
+        $session = (string) $this->class;
+        self::assertStringContainsString('name="seats[0]" value="1"', self::page(['session' => $session]));
+        $this->send('sessions_book', ['session' => $session, 'first' => 'Ann', 'last' => 'Lee', 'email' => 'ann@example.org', 'seats' => ['0' => '2'], 'paid' => '1']);
+        self::assertStringEndsWith("session={$session}&result=saved", $this->target);
+        [$order] = $this->orders();
+        self::assertSame(['processing', 'Ann Lee', 'ann@example.org', 20.0], [$order->get_status(), $order->get_formatted_billing_full_name(), $order->get_billing_email(), (float) $order->get_total()]);
+        self::assertSame([$order->get_id() => 2], Ledger::orders($this->class));
+
+        $adult = Prices::addKind($this->product, 'Adult', '20');
+        $child = Prices::addKind($this->product, 'Child', '8');
+        self::assertStringContainsString('Seats for Child', self::page(['session' => $session]));
+        $this->send('sessions_book', ['session' => $session, 'first' => 'Bo', 'seats' => [$adult => '1', $child => '2']]);
+        $order = $this->orders()[1] ?? null;
+        self::assertInstanceOf(\WC_Order::class, $order);
+        self::assertSame(['on-hold', 36.0, 3], [$order->get_status(), (float) $order->get_total(), Ledger::orders($this->class)[$order->get_id()] ?? 0], 'the seats are theirs before they pay');
+        self::assertSame(['Adult', 'Child'], array_values(array_map(static fn(\WC_Order_Item $item): mixed => $item->get_meta('For'), $order->get_items())));
+        self::assertSame($child, Orders::kind($order, (int) array_key_last($order->get_items())));
+
+        $this->send('sessions_book', ['session' => $session, 'first' => 'Cy', 'seats' => [$adult => '2']]);
+        self::assertStringEndsWith("session={$session}&result=full", $this->target);
+        self::assertStringContainsString('not enough seats left', self::page(['session' => $session, 'result' => 'full']));
+        self::assertSame([2, 1], [count($this->orders()), self::left($this->class)], 'nothing stays behind');
+    }
+
+    public function testStaffBookNothingByMistake(): void
+    {
+        $fields = ['session' => (string) $this->class, 'first' => 'Ann', 'seats' => ['0' => '1']];
+        foreach ([['session' => '987654'], ['first' => ''], ['email' => 'nobody'], ['seats' => ['0' => '0']], ['seats' => ['987654' => '1']]] as $wrong) {
+            $this->send('sessions_book', $wrong + $fields);
+            self::assertStringEndsWith('result=wrong', $this->target);
+        }
+        self::assertSame([], $this->orders());
+        Prices::set($this->product, 0, $this->class, 0, Prices::NOT);
+        self::assertStringNotContainsString('Book for somebody', self::page(['session' => (string) $this->class]));
+    }
+
     public function testItSaysHowItWent(): void
     {
         foreach (['saved' => 'Saved.', 'removed' => 'Removed.', 'refused' => 'open the page again'] as $result => $text) {
@@ -272,6 +312,21 @@ final class TimetablePageTest extends ShopTestCase
 
         self::assertStringEndsWith('result=refused', $this->target);
         self::assertNotNull(Timetable::session($this->class));
+    }
+
+    /** @return list<\WC_Order> those for the product of this test, the oldest first */
+    private function orders(): array
+    {
+        $orders = [];
+        $items = Tables::database()->prefix . 'woocommerce_order_items';
+        foreach (Tables::rows('SELECT DISTINCT i.order_id FROM %i i JOIN %i m ON m.order_item_id = i.order_item_id WHERE m.meta_key = %s AND m.meta_value = %s ORDER BY i.order_id', $items, Tables::database()->prefix . 'woocommerce_order_itemmeta', '_product_id', (string) $this->product) as $row) {
+            $order = wc_get_order(Stored::number($row['order_id'] ?? 0));
+            if ($order instanceof \WC_Order) {
+                $orders[] = $order;
+            }
+        }
+
+        return $orders;
     }
 
     private function kind(string $name): int
