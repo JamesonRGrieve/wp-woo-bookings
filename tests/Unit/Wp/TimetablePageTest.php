@@ -276,7 +276,7 @@ final class TimetablePageTest extends ShopTestCase
         self::assertSame(['2100-01-05 09:00', '2100-01-06 09:00', '2100-01-07 09:00'], array_column(Tables::rows('SELECT m.clock FROM %i m JOIN %i s ON s.id = m.session WHERE s.room = %d ORDER BY m.start_at', Tables::name('meeting'), Tables::name('session'), $far), 'clock'));
         $copy = $made[1] ?? self::fail();
         self::assertNotContains($copy->secret, ['', Timetable::session($both)?->secret]);
-        $first = $made[0] ?? self::fail();
+        $first = $made[0];
         self::assertSame([[0 => '12'], [0 => '25'], []], [Prices::given($this->product, 0, $first->id), Prices::given($this->product, 0, $copy->id), Prices::given($this->product, $far, 0)], 'the room itself gets none');
         self::assertStringContainsString('Sessions were copied from Hall to Harbour', self::page(['history' => '1']));
         self::assertSame([], Ledger::orders($copy->id));

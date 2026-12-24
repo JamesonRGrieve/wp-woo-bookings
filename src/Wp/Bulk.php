@@ -147,15 +147,18 @@ final class Bulk
      */
     private static function plan(array $row): ?array
     {
-        [$name, $place, $day, $time, $length, $most] = $row + ['', '', '', '', '', ''];
-        $product = self::product($name);
+        $product = self::product($row[0] ?? '');
+        $place = $row[1] ?? '';
+        $day = $row[2] ?? '';
+        $length = $row[4] ?? '';
+        $most = $row[5] ?? '';
         $rooms = array_values(array_filter(Timetable::rooms(), static fn(Room $room): bool => $room->name === $place));
         if ($product === 0 || count($rooms) !== 1 || !ctype_digit($length) || ($most !== '' && !ctype_digit($most))) {
             return null;
         }
         try {
             // A spreadsheet writes 9:00, or 09:00:00.
-            $clock = preg_match('/^(\d?\d:\d\d)(:00)?$/D', $time, $part) === 1 ? str_pad($part[1], 5, '0', STR_PAD_LEFT) : '';
+            $clock = preg_match('/^(\d?\d:\d\d)(:00)?$/D', $row[3] ?? '', $part) === 1 ? str_pad($part[1], 5, '0', STR_PAD_LEFT) : '';
             $schedule = new Schedule([1, 2, 3, 4, 5, 6, 7], $clock, (int) $length, $day, $day);
             $schedule->meetings($rooms[0]->zone);
         } catch (\InvalidArgumentException) {
