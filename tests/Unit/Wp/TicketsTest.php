@@ -126,6 +126,8 @@ final class TicketsTest extends ShopTestCase
         self::assertStringEndsWith("ticket={$eve}&result=here", $this->target);
         $this->send('sessions_arrive', ['here' => $eve, 'back' => 'ticket']);
         self::assertStringEndsWith('result=twice', $this->target);
+        self::assertStringContainsString('Checked in.', self::page(['ticket' => $eve, 'result' => 'here']));
+        self::assertStringContainsString('Somebody checked in with this ticket before.', self::page(['ticket' => $eve, 'result' => 'twice']));
         self::assertStringContainsString('Checked in: ', self::page(['ticket' => $eve]));
 
         $page = self::page(['session' => (string) $this->class]);
