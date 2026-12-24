@@ -23,7 +23,7 @@ final class RemindersTest extends ShopTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        add_filter('pre_wp_mail', $this->post(...), 5, 2);
+        add_filter('pre_wp_mail', $this->post(...), 20, 2);
     }
 
     protected function tearDown(): void
@@ -91,12 +91,15 @@ final class RemindersTest extends ShopTestCase
 
     public function testEveryHourUntilThePluginIsSwitchedOff(): void
     {
+        Reminders::register();
+        self::assertSame([true, true], [has_action(Reminders::TASK), has_action('action_scheduler_init')]);
         Reminders::stop();
         self::assertFalse(as_has_scheduled_action(Reminders::TASK));
         Reminders::plan();
         Reminders::plan();
         self::assertCount(1, as_get_scheduled_actions(['hook' => Reminders::TASK, 'status' => 'pending'], 'ids'));
         Reminders::stop();
+        remove_all_actions(Reminders::TASK);
     }
 
     public function testTheCalendarFile(): void
