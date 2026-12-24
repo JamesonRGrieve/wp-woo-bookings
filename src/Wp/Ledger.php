@@ -137,7 +137,7 @@ final class Ledger
             if ($mine === [] || array_filter($held, static fn(array $row): bool => Stored::number($row['order_id'] ?? 0) > 0) !== []) {
                 return false;
             }
-            $until = max(array_map(static fn(array $row): int => Stored::number($row['until'] ?? 0), $held));
+            $until = max([0, ...array_map(static fn(array $row): int => Stored::number($row['until'] ?? 0), $held)]);
             Tables::run('DELETE FROM %i WHERE owner = %s AND session = %d', Tables::name('hold'), $from, $session->id);
             Tables::run('REPLACE INTO %i (owner, session, seats, until, order_id) VALUES (%s, %d, %d, %d, 0)', Tables::name('hold'), $to, $session->id, self::sum($held), $until);
 

@@ -106,14 +106,14 @@ final class WaitingTest extends ShopTestCase
         Waiting::offer();
         Waiting::offer();
         self::assertSame(['ann@example.org', 'eve@example.org'], array_column($this->letters, 0), 'three no longer fit');
-        self::assertStringContainsString('We keep 4 places for you until', $this->letters[0][1] ?? '');
+        self::assertStringContainsString('We keep 4 places for you until', $this->letter(0)[1]);
         self::assertSame(0, self::left($this->class));
         self::assertStringContainsString('Kept for the waiting list: 4.', History::table($this->class));
 
         Tables::run('UPDATE %i SET until = 1 WHERE email = %s', Tables::name('waiting'), 'ann@example.org');
         self::wait();
         Waiting::offer();
-        self::assertSame('bob@example.org', $this->letters[2][0] ?? '', 'the next one');
+        self::assertSame('bob@example.org', $this->letter(2)[0], 'the next one');
         self::assertStringNotContainsString('ann@example.org', Waiting::list($this->class), 'one offer for each');
     }
 
@@ -207,12 +207,22 @@ final class WaitingTest extends ShopTestCase
     /** Opens the link in the latest letter, or one with another code. */
     private function click(string $code = ''): string
     {
-        preg_match('/sessions_offer=(\w+)/', $this->letters[count($this->letters) - 1][1] ?? '', $found);
+        preg_match('/sessions_offer=(\w+)/', $this->letter(count($this->letters) - 1)[1], $found);
         $_GET = ['sessions_offer' => $code === '' ? $found[1] ?? '' : $code];
         Waiting::open();
         $_GET = [];
 
         return Cart::messages();
+    }
+
+    /**
+     * @return array{string, string}
+     *
+     * @phpstan-impure
+     */
+    private function letter(int $number): array
+    {
+        return $this->letters[$number] ?? ['', ''];
     }
 
     private function post(mixed $sent, mixed $mail): bool
