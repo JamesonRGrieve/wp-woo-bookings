@@ -31,8 +31,13 @@ final class Orders
     /** In these somebody may still pay. */
     private const UNPAID = ['pending', 'failed'];
 
+    /** Where WooCommerce caches orders and their lines. */
+    private const CACHES = ['orders', 'orders_data', 'orders_meta', 'order-items', 'order_item_meta'];
+
     public static function register(): void
     {
+        // Two servers with a cache each would show different dates for one order after it moved, and book the old one again.
+        wp_cache_add_non_persistent_groups(self::CACHES);
         add_action('woocommerce_checkout_create_order_line_item', self::write(...), 10, 3);
         add_filter('woocommerce_hidden_order_itemmeta', self::hide(...));
         // After WooCommerce has reserved its stock, so that nothing is held for an order it refuses.

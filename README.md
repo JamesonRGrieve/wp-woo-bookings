@@ -68,6 +68,10 @@ needs the same time zone data on all of them.
 A product with sessions can't be bought without a date any more. A session that somebody booked can't be removed; move or
 cancel those orders first.
 
+A shop on several web servers can have one object cache for all, or one on each. Orders and their lines are not kept in it,
+so that every server knows of a change at once. With a cache on each, empty them all after you change a setting, a price of a
+product or a plugin, and let your load balancer keep a visitor on one server: WordPress and WooCommerce need both.
+
 If a page cache keeps the page with the dates, visitors may see seats that are gone. They hear so when they choose them.
 Leave that page out of the cache to spare them that.
 
