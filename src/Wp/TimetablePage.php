@@ -41,12 +41,28 @@ final class TimetablePage
         }
         $size = Stored::number($_POST['size'] ?? 0);
         if ($id > 0) {
-            Timetable::changeRoom(new Room($id, $name, Screen::sent('address'), $size, $zone));
+            /* translators: %s: name of a room */
+            History::watch(0, sprintf(__('Room %s', 'wp-woo-bookings'), $name), static fn(): array => self::known(Timetable::room($id)), static function () use ($id, $name, $size, $zone): void {
+                Timetable::changeRoom(new Room($id, $name, Screen::sent('address'), $size, $zone));
+            });
         } else {
             Timetable::addRoom($name, $size, Screen::sent('address'), $zone);
+            /* translators: %s: name of a room */
+            History::note(0, sprintf(__('Room %s was added.', 'wp-woo-bookings'), $name));
         }
 
         return ['result' => 'saved'];
+    }
+
+    /** @return array<string, string> what the history says about a room */
+    private static function known(?Room $room): array
+    {
+        return $room === null ? [] : [
+            __('Name', 'wp-woo-bookings') => $room->name,
+            __('Address', 'wp-woo-bookings') => $room->address,
+            __('People', 'wp-woo-bookings') => (string) $room->size,
+            __('Time zone', 'wp-woo-bookings') => $room->zone->getName(),
+        ];
     }
 
     /** @return array<string, int|string> */
@@ -66,6 +82,10 @@ final class TimetablePage
             return ['plan' => 1, 'result' => 'wrong'];
         }
 
+        foreach ($made as $id) {
+            History::note($id, __('Planned.', 'wp-woo-bookings'));
+        }
+
         return ['month' => substr($from, 0, 7), 'result' => 'planned', 'count' => count($made)];
     }
 
@@ -78,10 +98,17 @@ final class TimetablePage
         if ($prices === null || $session === null) {
             return ['session' => $id, 'result' => 'wrong'];
         }
-        Timetable::limit($id, self::most(), isset($_POST['over']));
-        foreach ($prices as $kind => $price) {
-            Prices::set($session->product, 0, $id, $kind, $price);
-        }
+        $state = static function () use ($id, $session): array {
+            $now = Timetable::session($id);
+
+            return [__('Most people', 'wp-woo-bookings') => (string) $now?->most, __('More than the room', 'wp-woo-bookings') => $now?->over === true ? '✓' : ''] + PricesPage::known($session->product, 0, $id);
+        };
+        History::watch($id, __('Session', 'wp-woo-bookings'), $state, static function () use ($id, $session, $prices): void {
+            Timetable::limit($id, self::most(), isset($_POST['over']));
+            foreach ($prices as $kind => $price) {
+                Prices::set($session->product, 0, $id, $kind, $price);
+            }
+        });
 
         return ['session' => $id, 'result' => 'saved'];
     }
@@ -92,6 +119,11 @@ final class TimetablePage
         $id = Stored::number($_POST['session'] ?? 0);
         $session = Timetable::session($id);
         if ($session === null || Ledger::remove($id)) {
+            if ($session !== null) {
+                /* translators: 1: name of a product, 2: a date and time */
+                History::note($id, sprintf(__('%1$s on %2$s was removed.', 'wp-woo-bookings'), self::product($session->product), Words::when($session)));
+            }
+
             return ['result' => 'removed'] + ($session === null ? [] : ['month' => (string) wp_date('Y-m', $session->start())]);
         }
 
@@ -101,9 +133,12 @@ final class TimetablePage
     /** @return array<string, int|string> */
     private static function rules(): array
     {
-        foreach (['close' => Rules::CLOSE, 'ahead' => Rules::AHEAD, 'move' => Rules::MOVE, 'cancel' => Rules::CANCEL] as $field => $rule) {
-            Rules::set($rule, Screen::sent($field));
-        }
+        $rules = ['close' => Rules::CLOSE, 'ahead' => Rules::AHEAD, 'move' => Rules::MOVE, 'cancel' => Rules::CANCEL];
+        History::watch(0, __('Rules', 'wp-woo-bookings'), static fn(): array => array_map(Rules::get(...), $rules), static function () use ($rules): void {
+            foreach ($rules as $field => $rule) {
+                Rules::set($rule, Screen::sent($field));
+            }
+        });
 
         return ['result' => 'saved'];
     }
@@ -133,6 +168,10 @@ final class TimetablePage
             self::roomForm(Stored::number($_GET['room']));
         } elseif (isset($_GET['plan'])) {
             self::planForm();
+        } elseif (isset($_GET['history'])) {
+            echo '<h1>' . esc_html__('History', 'wp-woo-bookings') . '</h1>' . History::table();
+        } elseif (isset($_GET['check'])) {
+            Check::show();
         } elseif (isset($_GET['prices'])) {
             PricesPage::show(Stored::number($_GET['prices']));
         } elseif (isset($_GET['session'])) {
@@ -167,7 +206,9 @@ final class TimetablePage
         $rooms = Timetable::rooms();
         echo '<h1 class="wp-heading-inline">' . esc_html__('Bookings', 'wp-woo-bookings') . '</h1> '
             . ($rooms === [] ? '' : Screen::link(['plan' => 1], __('Plan sessions', 'wp-woo-bookings'), 'page-title-action'))
-            . ' ' . Screen::link(['room' => 0], __('Add a room', 'wp-woo-bookings'), 'page-title-action');
+            . ' ' . Screen::link(['room' => 0], __('Add a room', 'wp-woo-bookings'), 'page-title-action')
+            . ' ' . Screen::link(['history' => 1], __('History', 'wp-woo-bookings'), 'page-title-action')
+            . ' ' . Screen::link(['check' => 1], __('Check the orders', 'wp-woo-bookings'), 'page-title-action');
         if ($rooms === []) {
             echo '<p>' . esc_html__('Start with a room: the place where your sessions happen, and how many people fit in.', 'wp-woo-bookings') . '</p>';
 
@@ -311,6 +352,7 @@ final class TimetablePage
             . '<h2>' . esc_html__('Who booked', 'wp-woo-bookings') . '</h2>'
             . Screen::table([__('Name', 'wp-woo-bookings'), __('Email', 'wp-woo-bookings'), __('Seats', 'wp-woo-bookings'), __('Who comes', 'wp-woo-bookings'), __('Order', 'wp-woo-bookings')], $rows, __('Nobody yet.', 'wp-woo-bookings'))
             . Desk::form($session)
+            . '<h2>' . esc_html__('History', 'wp-woo-bookings') . '</h2>' . History::table($id)
             . ($rows === [] ? Screen::form('sessions_remove', ['session' => $id], [], __('Remove this session', 'wp-woo-bookings')) : '');
     }
 

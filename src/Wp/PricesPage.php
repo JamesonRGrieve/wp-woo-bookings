@@ -107,9 +107,57 @@ final class PricesPage
         $kinds = Prices::kinds($id);
         $stay = array_filter($kinds, static fn(Kind $kind): bool => ($names[$kind->id] ?? '') !== '');
         $wrong = array_filter($stay, static fn(Kind $kind): bool => in_array($prices[$kind->id] ?? '', ['', Prices::NOT], true));
-        if (!wc_get_product($id) instanceof \WC_Product || $prices === null || $wrong !== [] || ($new[0] === '') !== ($new[1] === '') || $new[1] === Prices::NOT) {
+        $product = wc_get_product($id);
+        if (!$product instanceof \WC_Product || $prices === null || $wrong !== [] || ($new[0] === '') !== ($new[1] === '') || $new[1] === Prices::NOT) {
             return $back + ['result' => 'wrong'];
         }
+        /* translators: %s: name of a product */
+        $about = sprintf(__('Prices of %s', 'wp-woo-bookings'), $product->get_name());
+        History::watch(0, $about, static fn(): array => self::all($id), static function () use ($id, $kinds, $stay, $names, $prices, $rooms, $new): void {
+            self::store($id, $kinds, $stay, $names, $prices, $rooms, $new);
+        });
+
+        return $back + ['result' => 'saved'];
+    }
+
+    /** @return array<string, string> every price of a product, as the history names it */
+    private static function all(int $product): array
+    {
+        $all = [];
+        foreach (Prices::kinds($product) as $kind) {
+            $all[$kind->name] = $kind->price;
+        }
+        foreach (Timetable::rooms() as $room) {
+            foreach (self::known($product, $room->id, 0) as $name => $price) {
+                $all["{$name}, {$room->name}"] = $price;
+            }
+        }
+
+        return $all;
+    }
+
+    /** @return array<string, string> what was set for a room or a session, by the name of the kind */
+    public static function known(int $product, int $room, int $session): array
+    {
+        $kinds = Prices::kinds($product);
+        $known = [];
+        foreach (Prices::given($product, $room, $session) as $kind => $price) {
+            $known[$kinds[$kind]->name ?? __('Price', 'wp-woo-bookings')] = $price;
+        }
+
+        return $known;
+    }
+
+    /**
+     * @param array<int, Kind> $kinds those there are
+     * @param array<int, Kind> $stay those of them that keep a name
+     * @param array<array-key, string> $names
+     * @param array<int, string> $prices
+     * @param array<int, array<int, string>> $rooms
+     * @param array{string, string} $new the name and the price of another kind
+     */
+    private static function store(int $id, array $kinds, array $stay, array $names, array $prices, array $rooms, array $new): void
+    {
         foreach ($kinds as $kind) {
             if (isset($stay[$kind->id])) {
                 Prices::changeKind(new Kind($kind->id, $names[$kind->id] ?? '', $prices[$kind->id] ?? ''));
@@ -125,8 +173,6 @@ final class PricesPage
         if ($new[0] !== '') {
             Prices::addKind($id, $new[0], $new[1]);
         }
-
-        return $back + ['result' => 'saved'];
     }
 
     private static function name(string $kind, string $name): string

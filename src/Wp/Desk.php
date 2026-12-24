@@ -67,6 +67,9 @@ final class Desk
             $order->update_status('on-hold', __('Booked by staff, not paid yet.', 'wp-woo-bookings'));
         }
 
+        /* translators: %s: number of an order */
+        History::note($session->id, sprintf(__('Booked by staff: order %s.', 'wp-woo-bookings'), $order->get_order_number()));
+
         return ['session' => $session->id, 'result' => 'saved'];
     }
 

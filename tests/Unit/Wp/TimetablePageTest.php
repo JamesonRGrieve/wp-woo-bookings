@@ -11,6 +11,8 @@ use Sessions\Kind;
 use Sessions\Room;
 use Sessions\Session;
 use Sessions\Stored;
+use Sessions\Wp\Check;
+use Sessions\Wp\History;
 use Sessions\Wp\Ledger;
 use Sessions\Wp\Orders;
 use Sessions\Wp\Prices;
@@ -287,6 +289,57 @@ final class TimetablePageTest extends ShopTestCase
         self::assertSame([], $this->orders());
         Prices::set($this->product, 0, $this->class, 0, Prices::NOT);
         self::assertStringNotContainsString('Book for somebody', self::page(['session' => (string) $this->class]));
+    }
+
+    public function testTheHistory(): void
+    {
+        self::assertStringContainsString('Nothing was changed yet', self::page(['history' => '1']));
+        $session = (string) $this->class;
+        $this->send('sessions_change', ['session' => $session, 'most' => '8', 'price' => ['0' => '15']]);
+        $this->send('sessions_change', ['session' => $session, 'most' => '8', 'over' => '1', 'price' => ['0' => '']]);
+        $this->send('sessions_change', ['session' => $session, 'most' => '8', 'over' => '1', 'price' => ['0' => '']]);
+        $page = self::page(['session' => $session]);
+        self::assertStringContainsString('Session: Most people: 6 → 8; Price: ∅ → 15', $page);
+        self::assertStringContainsString('Session: More than the room: ∅ → ✓; Price: 15 → ∅', $page);
+        self::assertSame(2, substr_count($page, 'Session: '), 'nothing when nothing changed');
+
+        $this->send('sessions_room', ['name' => 'Loft', 'size' => '4', 'zone' => 'UTC']);
+        $this->send('sessions_room', ['room' => (string) $this->room, 'name' => 'Hall', 'size' => '12', 'zone' => 'UTC']);
+        $this->send('sessions_prices', ['product' => (string) $this->product, 'name' => ['new' => 'Child'], 'price' => ['new' => '8'], 'room' => [$this->room => ['0' => '9']]]);
+        $this->send('sessions_rules', ['move' => '24']);
+        $this->send('sessions_rules', []);
+        $this->send('sessions_remove', ['session' => $session]);
+        $page = self::page(['history' => '1']);
+        foreach (['Room Loft was added', 'Room Hall: People: 10 → 12', 'Prices of First aid: Child: ∅ → 8; Price, Hall: ∅ → 9', 'Rules: move: ∅ → 24', 'First aid on 2100-01-05 09:00 – 12:00 was removed'] as $text) {
+            self::assertStringContainsString($text, $page);
+        }
+        self::assertStringContainsString('<td>' . wp_get_current_user()->display_name . '</td>', $page);
+        wp_set_current_user(0);
+        History::note(0, 'Moved');
+        self::assertStringContainsString('<td>Customer</td><td>Moved</td>', History::table());
+    }
+
+    public function testOrdersAndSeatsAgree(): void
+    {
+        $this->send('sessions_book', ['session' => (string) $this->class, 'first' => 'Ann', 'seats' => ['0' => '2'], 'paid' => '1']);
+        self::assertStringContainsString('They all agree', self::page(['check' => '1']));
+
+        $order = $this->orders()[0] ?? null;
+        self::assertInstanceOf(\WC_Order::class, $order);
+        Tables::run('UPDATE %i SET seats = 1', Tables::name('booking'));
+        Ledger::book(987654, $this->class, [987654 => 3], '');
+        self::assertSame([
+            ['order' => $order->get_id(), 'session' => $this->class, 'ordered' => 2, 'booked' => 1],
+            ['order' => 987654, 'session' => $this->class, 'ordered' => 0, 'booked' => 3],
+        ], Check::differences());
+        $page = self::page(['check' => '1']);
+        self::assertStringContainsString('2100-01-05 09:00 – 12:00</a></td><td>2</td><td>1</td>', $page);
+        self::assertStringContainsString('<td>987654</td>', $page);
+
+        Tables::run('DELETE FROM %i', Tables::name('booking'));
+        self::assertSame([[2, 0]], array_map(static fn(array $one): array => [$one['ordered'], $one['booked']], Check::differences()), 'a paid order without its seats');
+        $order->update_status('cancelled');
+        self::assertSame([], Check::differences());
     }
 
     public function testItSaysHowItWent(): void

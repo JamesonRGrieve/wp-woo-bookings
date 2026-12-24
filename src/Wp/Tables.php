@@ -11,7 +11,7 @@ use Sessions\Stored;
 /** The plugin's own tables. Times are seconds since 1970. */
 final class Tables
 {
-    private const VERSION = '2';
+    private const VERSION = '3';
     private const OPTION = 'sessions_tables_version';
 
     /** Also runs after an update, when nothing activates the plugin again. */
@@ -68,6 +68,13 @@ final class Tables
                 amount decimal(19,4) NOT NULL,
                 PRIMARY KEY  (id),
                 KEY product (product)',
+            'history' => 'id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+                at bigint(20) unsigned NOT NULL,
+                person bigint(20) unsigned NOT NULL,
+                session bigint(20) unsigned NOT NULL,
+                what text NOT NULL,
+                PRIMARY KEY  (id),
+                KEY session (session)',
             'price' => 'product bigint(20) unsigned NOT NULL,
                 room bigint(20) unsigned NOT NULL,
                 session bigint(20) unsigned NOT NULL,

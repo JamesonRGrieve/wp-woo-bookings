@@ -89,6 +89,10 @@ final class Changes
         }
         Orders::put($item, $session, $from);
         $item->save();
+        /* translators: %s: number of an order */
+        $text = sprintf(__('Order %s was moved by the customer.', 'wp-woo-bookings'), $order->get_order_number());
+        History::note($from->id, $text);
+        History::note($session->id, $text);
         /* translators: 1: name of a course, 2: a date and time, 3: a date and time */
         self::tell($order, sprintf(__('%1$s was moved from %2$s to %3$s.', 'wp-woo-bookings'), $item->get_name(), Words::when($from), Words::when($session)), __('A customer moved a booking', 'wp-woo-bookings'), '');
     }
@@ -109,6 +113,8 @@ final class Changes
         $item->save();
         Ledger::reduce($item->get_id(), 0);
         Attendees::forgetLine($item->get_id());
+        /* translators: %s: number of an order */
+        History::note($session->id, sprintf(__('Order %s was cancelled by the customer.', 'wp-woo-bookings'), $order->get_order_number()));
         /* translators: 1: name of a course, 2: a date and time */
         self::tell($order, sprintf(__('%1$s on %2$s was cancelled.', 'wp-woo-bookings'), $item->get_name(), Words::when($session)), __('A customer cancelled a booking', 'wp-woo-bookings'), __('Nothing was refunded. If a refund is due, make it in the order.', 'wp-woo-bookings'));
     }

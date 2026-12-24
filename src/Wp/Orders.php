@@ -17,7 +17,8 @@ final class Orders
     /** Cancels an order that nobody paid, so that its seats are for sale again. */
     public const LATE = 'sessions_order_late';
 
-    private const SESSION = '_sessions_session';
+    /** On a line, the number of its session. */
+    public const SESSION = '_sessions_session';
     private const KIND = '_sessions_kind';
     private const CART = '_sessions_cart';
 
@@ -147,9 +148,15 @@ final class Orders
         }
         if (in_array($to, self::WITHOUT, true)) {
             Ledger::giveBack($order->get_id());
-        } elseif (!in_array($to, self::UNPAID, true)) {
+        } elseif (self::books($order)) {
             self::book($order);
         }
+    }
+
+    /** Whether an order in this state has its seats for good. */
+    public static function books(\WC_Order $order): bool
+    {
+        return !$order->has_status([...self::WITHOUT, ...self::UNPAID]);
     }
 
     /** Seats that were refunded are for sale again, also when the rest of the order stays. */
