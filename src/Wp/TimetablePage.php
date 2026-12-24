@@ -332,7 +332,7 @@ final class TimetablePage
      * @param array<string, int> $hidden
      * @param array<string, string> $fields by their label
      */
-    private static function form(string $action, array $hidden, array $fields, ?string $button = null): string
+    private static function form(string $action, array $hidden, array $fields, string $button = ''): string
     {
         $rows = '';
         foreach ($fields as $label => $field) {
@@ -344,7 +344,7 @@ final class TimetablePage
         }
 
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="' . $action . "\">{$sent}" . wp_nonce_field($action, display: false)
-            . ($rows === '' ? '' : "<table class=\"form-table\">{$rows}</table>") . get_submit_button($button, $button === null ? 'primary' : 'delete') . '</form>';
+            . ($rows === '' ? '' : "<table class=\"form-table\">{$rows}</table>") . get_submit_button($button, $button === '' ? 'primary' : 'delete') . '</form>';
     }
 
     /**
