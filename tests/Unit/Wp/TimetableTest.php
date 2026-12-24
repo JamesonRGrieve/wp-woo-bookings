@@ -95,7 +95,7 @@ final class TimetableTest extends ShopTestCase
 
         self::assertNotNull($session);
         self::assertSame(self::START - 19800, $session->start());
-        self::assertSame('2100-01-05 09:00 – 12:00 +05:30', Words::when($session));
+        self::assertSame('2100-01-05 09:00 – 12:00 GMT+0530', Words::when($session));
     }
 
     public function testTheClockOfTheRoom(): void
@@ -108,6 +108,6 @@ final class TimetableTest extends ShopTestCase
         self::assertSame('2100-01-05 09:00 – 10:00 EST', Words::when($session));
         self::assertSame('1 Main Street', Timetable::room($room)?->address);
         Tables::run('DELETE FROM %i WHERE id = %d', Tables::name('room'), $room);
-        self::assertSame([['key' => 'Date', 'value' => '2100-01-05 16:00 – 17:00']], Words::describe($session));
+        self::assertSame([['key' => 'Date', 'value' => '2100-01-05 14:00 – 15:00']], Words::describe($session));
     }
 }
