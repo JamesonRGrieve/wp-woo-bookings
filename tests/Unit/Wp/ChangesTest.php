@@ -12,6 +12,7 @@ use Sessions\Wp\Attendees;
 use Sessions\Wp\Changes;
 use Sessions\Wp\Ledger;
 use Sessions\Wp\Prices;
+use Sessions\Wp\Rules;
 use Sessions\Wp\Tables;
 use Sessions\Wp\Timetable;
 
@@ -34,22 +35,22 @@ final class ChangesTest extends ShopTestCase
         }
         $this->class = Timetable::addSession($this->product, $this->room, [self::soon(10)], 6);
         $this->later = Timetable::addSession($this->product, $this->room, [self::soon(20)], 6);
-        Changes::allow(Changes::MOVE, '48');
-        Changes::allow(Changes::CANCEL, '72');
+        Rules::set(Rules::MOVE, '48');
+        Rules::set(Rules::CANCEL, '72');
         add_filter('pre_wp_mail', $this->note(...), 5, 2);
     }
 
     protected function tearDown(): void
     {
         remove_all_filters('pre_wp_mail', 5);
-        Changes::allow(Changes::MOVE, '');
-        Changes::allow(Changes::CANCEL, '');
+        Rules::set(Rules::MOVE, '');
+        Rules::set(Rules::CANCEL, '');
     }
 
     public function testNotUnlessTheShopOwnerAllowsIt(): void
     {
-        Changes::allow(Changes::MOVE, '');
-        Changes::allow(Changes::CANCEL, '');
+        Rules::set(Rules::MOVE, '');
+        Rules::set(Rules::CANCEL, '');
         [$order, $item] = $this->order(2);
         self::assertSame(['', ''], [self::page($order), self::mail($order)]);
 

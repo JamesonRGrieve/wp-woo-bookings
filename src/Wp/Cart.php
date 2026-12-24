@@ -253,7 +253,7 @@ final class Cart
 
     private static function open(Session $session): bool
     {
-        return $session->start() > time();
+        return Rules::open($session);
     }
 
     /** @param array<array-key, int> $wanted the seats of each kind */

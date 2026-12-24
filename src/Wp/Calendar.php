@@ -92,13 +92,14 @@ final class Calendar
     private static function page(int $product, int $room): string
     {
         self::style();
-        $next = Timetable::next($product, $room, time());
+        [$from, $until] = [Rules::from(), Rules::until()];
+        $next = Timetable::next($product, $room, $from, $until);
         if ($next === null) {
             return Cart::messages() . '<p class="sessions-none">' . esc_html__('There are no dates at the moment.', 'wp-woo-bookings') . '</p>';
         }
         $month = self::month($next);
         $end = $month->modify('+1 month');
-        $all = array_values(array_filter(Timetable::between($month->getTimestamp(), $end->getTimestamp(), $product, $room), static fn(Session $session): bool => $session->start() > time() && $session->start() >= $month->getTimestamp()));
+        $all = array_values(array_filter(Timetable::between($month->getTimestamp(), $end->getTimestamp(), $product, $room), static fn(Session $session): bool => Rules::open($session) && $session->start() >= $month->getTimestamp()));
         $products = self::products($all);
         $usual = array_map(static fn(\WC_Product $product): string => $product->get_price_html(), $products); // once, because it asks the database
         $seats = Ledger::all($all, Cart::token());
@@ -115,8 +116,8 @@ final class Calendar
                 $lines .= self::line($session, $seats[$session->id], $products[$session->product], $rooms[$session->room] ?? null, $kinds, $product === 0, $usual[$session->product] ?? '');
             }
         }
-        $before = Timetable::next($product, $room, time(), $month->getTimestamp()) !== null;
-        $after = Timetable::next($product, $room, $end->getTimestamp() - 1) !== null;
+        $before = Timetable::next($product, $room, $from, $until === 0 ? $month->getTimestamp() : min($until, $month->getTimestamp())) !== null;
+        $after = Timetable::next($product, $room, max($from, $end->getTimestamp() - 1), $until) !== null;
 
         return Cart::messages() . '<form class="sessions" method="post" action="' . esc_url(home_url('/')) . '">' . self::head($month, $before, $after)
             . ($lines === '' ? '<p class="sessions-none">' . esc_html__('There are no dates in this month.', 'wp-woo-bookings') . '</p>' : "<ul class=\"sessions-dates\">{$lines}</ul>")

@@ -10,9 +10,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Sessions\Kind;
 use Sessions\Room;
 use Sessions\Session;
-use Sessions\Wp\Changes;
 use Sessions\Wp\Ledger;
 use Sessions\Wp\Prices;
+use Sessions\Wp\Rules;
 use Sessions\Wp\Tables;
 use Sessions\Wp\Timetable;
 use Sessions\Wp\TimetablePage;
@@ -170,12 +170,14 @@ final class TimetablePageTest extends ShopTestCase
 
     public function testWhatCustomersMayChange(): void
     {
-        $this->send('sessions_rules', ['move' => '48', 'cancel' => '-3']);
-        self::assertSame(['48', '0'], [Changes::hours(Changes::MOVE), Changes::hours(Changes::CANCEL)]);
+        $this->send('sessions_rules', ['move' => '48', 'cancel' => '-3', 'close' => '2', 'ahead' => '90']);
+        self::assertSame(['48', '0'], [Rules::get(Rules::MOVE), Rules::get(Rules::CANCEL)]);
         self::assertStringContainsString('name="move" value="48"', self::page());
+        self::assertStringContainsString('name="ahead" value="90"', self::page());
+        self::assertSame(['2', '90'], [Rules::get(Rules::CLOSE), Rules::get(Rules::AHEAD)]);
 
-        $this->send('sessions_rules', ['move' => '', 'cancel' => '']);
-        self::assertSame(['', ''], [Changes::hours(Changes::MOVE), Changes::hours(Changes::CANCEL)]);
+        $this->send('sessions_rules', []);
+        self::assertSame(['', ''], [Rules::get(Rules::MOVE), Rules::get(Rules::CANCEL)]);
     }
 
     public function testThePricesOfAProduct(): void

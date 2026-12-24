@@ -100,8 +100,9 @@ final class TimetablePage
     /** @return array<string, int|string> */
     private static function rules(): array
     {
-        Changes::allow(Changes::MOVE, Screen::sent('move'));
-        Changes::allow(Changes::CANCEL, Screen::sent('cancel'));
+        foreach (['close' => Rules::CLOSE, 'ahead' => Rules::AHEAD, 'move' => Rules::MOVE, 'cancel' => Rules::CANCEL] as $field => $rule) {
+            Rules::set($rule, Screen::sent($field));
+        }
 
         return ['result' => 'saved'];
     }
@@ -198,10 +199,12 @@ final class TimetablePage
         }
         echo '<h2>' . esc_html__('Rooms', 'wp-woo-bookings') . '</h2>' . Screen::table([__('Name', 'wp-woo-bookings'), __('Address', 'wp-woo-bookings'), __('People', 'wp-woo-bookings'), __('Time zone', 'wp-woo-bookings')], $places, '')
             . '<p>' . esc_html__('To show all dates on a page:', 'wp-woo-bookings') . ' <code>[sessions]</code></p>'
-            . '<h2>' . esc_html__('Changes by customers', 'wp-woo-bookings') . '</h2><p>' . esc_html__('Customers can do this themselves on the page of their order, until so many hours before the session. Leave it empty if they may not. A cancelled booking is never refunded by itself; you get an email.', 'wp-woo-bookings') . '</p>'
+            . '<h2>' . esc_html__('What customers can do themselves', 'wp-woo-bookings') . '</h2><p>' . esc_html__('They move or cancel on the page of their order. A cancelled booking is never refunded by itself; you get an email.', 'wp-woo-bookings') . '</p>'
             . Screen::form('sessions_rules', [], [
-                __('Move to another date, hours before', 'wp-woo-bookings') => Screen::input('move', Changes::hours(Changes::MOVE), 'min="0" class="small-text"', 'number'),
-                __('Cancel, hours before', 'wp-woo-bookings') => Screen::input('cancel', Changes::hours(Changes::CANCEL), 'min="0" class="small-text"', 'number'),
+                __('Book until so many hours before (empty until it begins)', 'wp-woo-bookings') => Screen::input('close', Rules::get(Rules::CLOSE), 'min="0" class="small-text"', 'number'),
+                __('Book from so many days before (empty for always)', 'wp-woo-bookings') => Screen::input('ahead', Rules::get(Rules::AHEAD), 'min="0" class="small-text"', 'number'),
+                __('Move until so many hours before (empty for never)', 'wp-woo-bookings') => Screen::input('move', Rules::get(Rules::MOVE), 'min="0" class="small-text"', 'number'),
+                __('Cancel until so many hours before (empty for never)', 'wp-woo-bookings') => Screen::input('cancel', Rules::get(Rules::CANCEL), 'min="0" class="small-text"', 'number'),
             ]);
     }
 

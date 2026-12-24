@@ -15,10 +15,6 @@ use Sessions\Stored;
  */
 final class Changes
 {
-    /** How many hours before the session it ends; empty when customers may not do it. */
-    public const MOVE = 'sessions_move_hours';
-    public const CANCEL = 'sessions_cancel_hours';
-
     private const PLACE = 'sessions_changes';
     private const LINE = 'sessions_line';
     private const TO = 'sessions_to';
@@ -32,18 +28,6 @@ final class Changes
         // Below the names of the attendees.
         add_action('woocommerce_order_details_after_order_table', self::show(...), 20);
         add_action('woocommerce_email_after_order_table', self::mention(...), 20, 3);
-    }
-
-    /** @param self::MOVE|self::CANCEL $what */
-    public static function allow(string $what, string $hours): void
-    {
-        update_option($what, $hours === '' ? '' : (string) max(0, Stored::number($hours)));
-    }
-
-    /** @param self::MOVE|self::CANCEL $what */
-    public static function hours(string $what): string
-    {
-        return Stored::text(get_option($what, ''));
     }
 
     public static function show(mixed $order): void
@@ -83,7 +67,7 @@ final class Changes
         $session = self::lines($order)[$id] ?? null;
         $item = $order->get_item($id);
         $to = isset($_POST[self::TO]) ? Stored::number($_POST[self::TO]) : null; // a date that is empty must not cancel
-        $may = $session !== null && $item instanceof \WC_Order_Item_Product && self::may($to === null ? self::CANCEL : self::MOVE, $session);
+        $may = $session !== null && $item instanceof \WC_Order_Item_Product && Rules::may($to === null ? Rules::CANCEL : Rules::MOVE, $session);
         if (!$may) {
             wc_add_notice(__('This booking can no longer be changed here. Please contact us.', 'wp-woo-bookings'), 'error');
         } elseif ($to === null) {
@@ -139,21 +123,13 @@ final class Changes
         wp_mail(Stored::text(get_option('admin_email')), $subject, implode("\n\n", array_filter($lines, static fn(string $line): bool => $line !== '')));
     }
 
-    /** @param self::MOVE|self::CANCEL $what */
-    private static function may(string $what, Session $session): bool
-    {
-        $hours = self::hours($what);
-
-        return $hours !== '' && $session->start() - 3600 * Stored::number($hours) > time();
-    }
-
     /** @return array<int, Session> what the customer may still move or cancel, by the id of the line */
     private static function lines(\WC_Order $order): array
     {
         $lines = [];
-        foreach (self::hours(self::MOVE) . self::hours(self::CANCEL) === '' ? [] : Orders::seats($order) as $id => $items) {
+        foreach (Rules::get(Rules::MOVE) . Rules::get(Rules::CANCEL) === '' ? [] : Orders::seats($order) as $id => $items) {
             $session = Timetable::session($id);
-            if ($session === null || (!self::may(self::MOVE, $session) && !self::may(self::CANCEL, $session))) {
+            if ($session === null || (!Rules::may(Rules::MOVE, $session) && !Rules::may(Rules::CANCEL, $session))) {
                 continue;
             }
             foreach (array_keys($items) as $item) {
@@ -169,10 +145,10 @@ final class Changes
     private static function form(\WC_Order $order, int $item, Session $session): string
     {
         $head = '<form method="post"><input type="hidden" name="order" value="' . $order->get_id() . '"><input type="hidden" name="key" value="' . esc_attr($order->get_order_key()) . '"><input type="hidden" name="' . self::LINE . "\" value=\"{$item}\">";
-        $dates = self::may(self::MOVE, $session) ? self::dates(self::others($order, $item, $session)) : '';
+        $dates = Rules::may(Rules::MOVE, $session) ? self::dates(self::others($order, $item, $session)) : '';
         $html = $dates === '' ? '' : $head . '<p><label>' . esc_html__('Another date', 'wp-woo-bookings') . ' <select name="' . self::TO . "\" required><option value=\"\"></option>{$dates}</select></label> " . self::button(__('Move', 'wp-woo-bookings')) . '</p></form>';
         // Two steps, so that nobody cancels by accident.
-        $html .= self::may(self::CANCEL, $session) ? '<details><summary>' . esc_html__('Cancel this booking', 'wp-woo-bookings') . "</summary>{$head}<p>" . esc_html__('Your places go to somebody else. We will contact you about a refund if one is due.', 'wp-woo-bookings') . '</p><p>' . self::button(__('Yes, cancel it', 'wp-woo-bookings')) . '</p></form></details>' : '';
+        $html .= Rules::may(Rules::CANCEL, $session) ? '<details><summary>' . esc_html__('Cancel this booking', 'wp-woo-bookings') . "</summary>{$head}<p>" . esc_html__('Your places go to somebody else. We will contact you about a refund if one is due.', 'wp-woo-bookings') . '</p><p>' . self::button(__('Yes, cancel it', 'wp-woo-bookings')) . '</p></form></details>' : '';
 
         /* translators: %s: a date and time */
         return $html === '' ? '' : '<h2>' . esc_html(sprintf(__('Change your booking of %s', 'wp-woo-bookings'), Words::when($session))) . "</h2>{$html}";
@@ -181,7 +157,7 @@ final class Changes
     /** @return array<int, Session> the other dates of the same product with enough places, for the same price, by id */
     private static function others(\WC_Order $order, int $item, Session $session): array
     {
-        $others = array_values(array_filter(Timetable::between(time(), time() + self::AHEAD, $session->product), static fn(Session $other): bool => $other->id !== $session->id && $other->start() > time()));
+        $others = array_values(array_filter(Timetable::between(time(), time() + self::AHEAD, $session->product), static fn(Session $other): bool => $other->id !== $session->id && Rules::open($other)));
         $left = Ledger::all($others);
         $seats = Ledger::line($item);
         $kind = Orders::kind($order, $item);
