@@ -114,11 +114,12 @@ final class Cart
             if ($left >= $wanted) {
                 continue;
             }
+            $rest = $left;
             foreach ($lines as $key => $seats) {
-                $cart->set_quantity($key, min($seats, $left), false);
-                $left -= min($seats, $left);
+                $cart->set_quantity($key, min($seats, $rest), false);
+                $rest -= min($seats, $rest);
             }
-            self::keep($id, array_sum(self::lines($cart)[$id] ?? []));
+            self::keep($id, $left);
             wc_add_notice($session === null
                 ? __('A date in your cart is no longer offered, so we took it out.', 'wp-woo-bookings')
                 /* translators: %s: a date and time */

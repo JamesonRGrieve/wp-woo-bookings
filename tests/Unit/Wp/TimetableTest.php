@@ -53,6 +53,7 @@ final class TimetableTest extends ShopTestCase
         }
 
         self::assertSame([], Tables::rows('SELECT id FROM %i WHERE product = %d', Tables::name('session'), $product));
+        self::assertFalse(Timetable::sells($product));
     }
 
     public function testARoomThatIsNotThere(): void

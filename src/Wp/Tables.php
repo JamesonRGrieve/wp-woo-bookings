@@ -94,6 +94,7 @@ final class Tables
 
     /**
      * All of it, or nothing when it throws. WooCommerce's own transactions, because an order may already be inside one.
+     * Never inside another call of this: the database ends the first transaction when a second one starts.
      *
      * @template T
      *

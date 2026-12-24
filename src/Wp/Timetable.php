@@ -37,19 +37,10 @@ final class Timetable
     /** @param non-empty-list<Meeting> $meetings */
     public static function addSession(int $product, int $room, array $meetings, ?int $most = null, bool $over = false): int
     {
-        return Tables::together(static function () use ($product, $room, $meetings, $most, $over): int {
-            Tables::run('INSERT INTO %i (product, room, over_room) VALUES (%d, %d, %d)', Tables::name('session'), $product, $room, (int) $over);
-            $id = Tables::database()->insert_id;
-            if ($most !== null) {
-                Tables::run('UPDATE %i SET most = %d WHERE id = %d', Tables::name('session'), $most, $id);
-            }
-            foreach ($meetings as $meeting) {
-                Tables::run('INSERT INTO %i (session, start_at, end_at) VALUES (%d, %d, %d)', Tables::name('meeting'), $id, $meeting->start, $meeting->end);
-            }
-            update_post_meta($product, self::BOOKABLE, 'yes');
+        $id = Tables::together(static fn(): int => self::insert($product, $room, $meetings, $most, $over));
+        update_post_meta($product, self::BOOKABLE, 'yes');
 
-            return $id;
-        });
+        return $id;
     }
 
     /**
@@ -65,15 +56,33 @@ final class Timetable
         $zone = self::room($room)->zone ?? throw new \InvalidArgumentException('There is no such room.');
         $meetings = $schedule->meetings($zone);
 
-        return Tables::together(static function () use ($product, $room, $meetings, $most, $over): array {
+        $made = Tables::together(static function () use ($product, $room, $meetings, $most, $over): array {
             // Two people who send the same schedule wait for each other here.
             Tables::rows('SELECT id FROM %i WHERE id = %d FOR UPDATE', Tables::name('room'), $room);
             $rows = Tables::rows('SELECT m.start_at FROM %i s JOIN %i m ON m.session = s.id WHERE s.product = %d AND s.room = %d FOR UPDATE', Tables::name('session'), Tables::name('meeting'), $product, $room);
             $there = array_map(static fn(array $row): int => Stored::number($row['start_at'] ?? 0), $rows);
             $new = array_filter($meetings, static fn(Meeting $meeting): bool => !in_array($meeting->start, $there, true));
 
-            return array_values(array_map(static fn(Meeting $meeting): int => self::addSession($product, $room, [$meeting], $most, $over), $new));
+            return array_values(array_map(static fn(Meeting $meeting): int => self::insert($product, $room, [$meeting], $most, $over), $new));
         });
+        update_post_meta($product, self::BOOKABLE, 'yes'); // after it, because WordPress would remember it even when nothing was saved
+
+        return $made;
+    }
+
+    /** @param non-empty-list<Meeting> $meetings */
+    private static function insert(int $product, int $room, array $meetings, ?int $most, bool $over): int
+    {
+        Tables::run('INSERT INTO %i (product, room, over_room) VALUES (%d, %d, %d)', Tables::name('session'), $product, $room, (int) $over);
+        $id = Tables::database()->insert_id;
+        if ($most !== null) {
+            Tables::run('UPDATE %i SET most = %d WHERE id = %d', Tables::name('session'), $most, $id);
+        }
+        foreach ($meetings as $meeting) {
+            Tables::run('INSERT INTO %i (session, start_at, end_at) VALUES (%d, %d, %d)', Tables::name('meeting'), $id, $meeting->start, $meeting->end);
+        }
+
+        return $id;
     }
 
     /** Whether a product is only sold with a session, also when none is planned. */
