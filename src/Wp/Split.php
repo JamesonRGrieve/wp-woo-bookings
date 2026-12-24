@@ -69,13 +69,14 @@ final class Split
         $new->set_product_id($item->get_product_id());
         $new->set_variation_id($item->get_variation_id());
         $new->set_tax_class($item->get_tax_class());
-        foreach ($item->get_meta_data() as $meta) {
-            $data = $meta->get_data();
+        $known = $item->get_meta_data();
+        array_walk($known, static function (mixed $meta) use ($new): void {
+            $data = $meta instanceof \WC_Meta_Data ? $meta->get_data() : [];
             $name = Stored::text($data['key'] ?? '');
-            if (!in_array($name, [Charge::OPEN, self::STOCK], true)) {
+            if (!in_array($name, ['', Charge::OPEN, self::STOCK], true)) {
                 $new->add_meta_data($name, self::value($data['value'] ?? ''));
             }
-        }
+        });
         $stock = Stored::number($item->get_meta(self::STOCK));
         if ($stock > 0) {
             $new->update_meta_data(self::STOCK, (string) min($seats, $stock));
@@ -87,8 +88,7 @@ final class Split
         $part = [];
         $rest = [];
         foreach (['total', 'subtotal'] as $kind) {
-            foreach (Stored::list($taxes[$kind] ?? null) as $rate => $tax) {
-                $tax = Stored::text($tax);
+            foreach (array_map(Stored::text(...), Stored::list($taxes[$kind] ?? null)) as $rate => $tax) {
                 $part[$kind][$rate] = self::share($tax, $seats, $all);
                 $rest[$kind][$rate] = self::rest($tax, $part[$kind][$rate]);
             }

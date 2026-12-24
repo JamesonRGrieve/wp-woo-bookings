@@ -103,8 +103,11 @@ final class Charge
         $to = self::to($extra);
         /* translators: 1: number of an order, 2: number of another order */
         $history = sprintf(__('Order %1$s was moved by the customer, who paid order %2$s for it.', 'wp-woo-bookings'), $order?->get_order_number() ?? '', $extra->get_order_number());
-        $part = $order === null || $item === null || $from === null || $to === null ? null : Split::off($order, $item, self::people($extra));
-        $text = $part === null || $from === null || $to === null ? '' : Orders::move($part, $from, $to, $history, self::owner($extra));
+        $text = '';
+        if ($order !== null && $item !== null && $from !== null && $to !== null) {
+            $part = Split::off($order, $item, self::people($extra));
+            $text = $part === null ? '' : Orders::move($part, $from, $to, $history, self::owner($extra));
+        }
         if ($order !== null && $text !== '') {
             Changes::tell($order, $text, __('A customer moved a booking', 'wp-woo-bookings'), $history);
 
@@ -128,7 +131,7 @@ final class Charge
         return $held;
     }
 
-    /** @return list<int> who moves, by their numbers in the line */
+    /** @return non-empty-list<int> who moves, by their numbers in the line */
     private static function people(\WC_Order $extra): array
     {
         return array_map(Stored::number(...), explode(',', Stored::text($extra->get_meta(self::PEOPLE))));
