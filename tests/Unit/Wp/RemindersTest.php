@@ -41,12 +41,13 @@ final class RemindersTest extends ShopTestCase
         foreach ([['Ann', 'ANN@example.org'], ['Bob', 'bob@example.org'], ['Eve', '']] as $number => [$name, $email]) {
             Tables::run('INSERT INTO %i (item, number, name, email) VALUES (%d, %d, %s, %s)', Tables::name('attendee'), $item, $number, $name, $email);
         }
-        $this->letters = [];
+        $this->written();
         Reminders::remind();
         Reminders::remind();
 
-        self::assertSame(['ann@example.org', 'bob@example.org'], array_column($this->written(), 0));
-        [, $subject, $text] = $this->written()[1] ?? ['', '', ''];
+        $letters = $this->written();
+        self::assertSame(['ann@example.org', 'bob@example.org'], array_column($letters, 0));
+        [, $subject, $text] = $letters[1] ?? ['', '', ''];
         self::assertSame('Reminder: First aid', $subject);
         self::assertStringContainsString('Hello Bob,', $text);
         self::assertStringContainsString('Hall', $text);
@@ -61,7 +62,7 @@ final class RemindersTest extends ShopTestCase
         $this->order($this->soon(-60));
         $cancelled = $this->order($this->soon(3600));
         $cancelled->update_status('cancelled');
-        $this->letters = [];
+        $this->written();
         Reminders::remind();
 
         self::assertSame([], $this->written());
@@ -145,14 +146,13 @@ final class RemindersTest extends ShopTestCase
         return array_values(array_map(static fn(\stdClass $note): mixed => $note->content, wc_get_order_notes(['order_id' => $order->get_id()])));
     }
 
-    /**
-     * @return list<array{string, string, string}>
-     *
-     * @phpstan-impure
-     */
+    /** @return list<array{string, string, string}> since the last time */
     private function written(): array
     {
-        return $this->letters;
+        $letters = $this->letters;
+        $this->letters = [];
+
+        return $letters;
     }
 
     private function post(mixed $sent, mixed $letter): bool
