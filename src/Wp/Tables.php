@@ -26,6 +26,7 @@ final class Tables
                 name varchar(200) NOT NULL,
                 address text NOT NULL,
                 size int(10) unsigned NOT NULL,
+                zone varchar(64) NOT NULL,
                 PRIMARY KEY  (id)',
             'session' => 'id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
                 product bigint(20) unsigned NOT NULL,
@@ -89,6 +90,30 @@ final class Tables
         $wpdb = self::database();
         $wpdb->query(Stored::text($wpdb->prepare($query, ...$values)));
         self::check();
+    }
+
+    /**
+     * All of it, or nothing when it throws. WooCommerce's own transactions, because an order may already be inside one.
+     *
+     * @template T
+     *
+     * @param \Closure(): T $change
+     *
+     * @return T
+     */
+    public static function together(\Closure $change): mixed
+    {
+        wc_transaction_query('start');
+        try {
+            $answer = $change();
+            wc_transaction_query('commit');
+
+            return $answer;
+        } catch (\RuntimeException $error) {
+            wc_transaction_query('rollback');
+
+            throw $error;
+        }
     }
 
     /** WordPress only notes an error, and forgets it at the next query. */

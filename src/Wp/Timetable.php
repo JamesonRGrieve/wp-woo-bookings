@@ -7,6 +7,8 @@ declare(strict_types=1);
 namespace Sessions\Wp;
 
 use Sessions\Meeting;
+use Sessions\Room;
+use Sessions\Schedule;
 use Sessions\Session;
 use Sessions\Stored;
 
@@ -16,38 +18,68 @@ final class Timetable
     /** On a product that is only sold with a session. */
     private const BOOKABLE = '_sessions_bookable';
 
-    public static function addRoom(string $name, int $size, string $address = ''): int
+    /** @param ?\DateTimeZone $zone null for that of the site */
+    public static function addRoom(string $name, int $size, string $address = '', ?\DateTimeZone $zone = null): int
     {
-        Tables::database()->insert(Tables::name('room'), ['name' => $name, 'size' => $size, 'address' => $address]);
+        Tables::run('INSERT INTO %i (name, size, address, zone) VALUES (%s, %d, %s, %s)', Tables::name('room'), $name, $size, $address, ($zone ?? wp_timezone())->getName());
 
         return Tables::database()->insert_id;
+    }
+
+    /** @phpstan-impure */
+    public static function room(int $id): ?Room
+    {
+        $row = Tables::rows('SELECT * FROM %i WHERE id = %d', Tables::name('room'), $id)[0] ?? null;
+
+        return $row === null ? null : new Room($id, Stored::text($row['name'] ?? ''), Stored::text($row['address'] ?? ''), Stored::number($row['size'] ?? 0), new \DateTimeZone(Stored::text($row['zone'] ?? '') ?: 'UTC'));
     }
 
     /** @param non-empty-list<Meeting> $meetings */
     public static function addSession(int $product, int $room, array $meetings, ?int $most = null, bool $over = false): int
     {
-        $wpdb = Tables::database();
-        $wpdb->insert(Tables::name('session'), ['product' => $product, 'room' => $room, 'most' => $most, 'over_room' => (int) $over]);
-        $id = $wpdb->insert_id;
-        foreach ($meetings as $meeting) {
-            $wpdb->insert(Tables::name('meeting'), ['session' => $id, 'start_at' => $meeting->start, 'end_at' => $meeting->end]);
-        }
+        return Tables::together(static function () use ($product, $room, $meetings, $most, $over): int {
+            Tables::run('INSERT INTO %i (product, room, over_room) VALUES (%d, %d, %d)', Tables::name('session'), $product, $room, (int) $over);
+            $id = Tables::database()->insert_id;
+            if ($most !== null) {
+                Tables::run('UPDATE %i SET most = %d WHERE id = %d', Tables::name('session'), $most, $id);
+            }
+            foreach ($meetings as $meeting) {
+                Tables::run('INSERT INTO %i (session, start_at, end_at) VALUES (%d, %d, %d)', Tables::name('meeting'), $id, $meeting->start, $meeting->end);
+            }
+            update_post_meta($product, self::BOOKABLE, 'yes');
 
-        update_post_meta($product, self::BOOKABLE, 'yes');
+            return $id;
+        });
+    }
 
-        return $id;
+    /**
+     * Makes a session of each time in a schedule, all or none. What starts at the same time for the same product and room
+     * is there already, so a schedule that was made longer can be sent again.
+     *
+     * @return list<int> the new ones
+     *
+     * @throws \InvalidArgumentException for a schedule or a room that can't be
+     */
+    public static function plan(int $product, int $room, Schedule $schedule, ?int $most = null, bool $over = false): array
+    {
+        $zone = self::room($room)->zone ?? throw new \InvalidArgumentException('There is no such room.');
+        $meetings = $schedule->meetings($zone);
+
+        return Tables::together(static function () use ($product, $room, $meetings, $most, $over): array {
+            // Two people who send the same schedule wait for each other here.
+            Tables::rows('SELECT id FROM %i WHERE id = %d FOR UPDATE', Tables::name('room'), $room);
+            $rows = Tables::rows('SELECT m.start_at FROM %i s JOIN %i m ON m.session = s.id WHERE s.product = %d AND s.room = %d FOR UPDATE', Tables::name('session'), Tables::name('meeting'), $product, $room);
+            $there = array_map(static fn(array $row): int => Stored::number($row['start_at'] ?? 0), $rows);
+            $new = array_filter($meetings, static fn(Meeting $meeting): bool => !in_array($meeting->start, $there, true));
+
+            return array_values(array_map(static fn(Meeting $meeting): int => self::addSession($product, $room, [$meeting], $most, $over), $new));
+        });
     }
 
     /** Whether a product is only sold with a session, also when none is planned. */
     public static function sells(int $product): bool
     {
         return get_post_meta($product, self::BOOKABLE, true) === 'yes';
-    }
-
-    /** @phpstan-impure */
-    public static function roomName(int $id): string
-    {
-        return Stored::text(Tables::rows('SELECT name FROM %i WHERE id = %d', Tables::name('room'), $id)[0]['name'] ?? '');
     }
 
     /**

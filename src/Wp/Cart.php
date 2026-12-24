@@ -104,7 +104,10 @@ final class Cart
     public static function check(): void
     {
         $cart = self::current();
-        foreach ($cart === null ? [] : self::lines($cart) as $id => $lines) {
+        if ($cart === null) {
+            return;
+        }
+        foreach (self::lines($cart) as $id => $lines) {
             $wanted = array_sum($lines);
             $session = Timetable::session($id);
             $left = $session !== null && self::open($session) && self::sold($cart, array_keys($lines)) === [$session->product] ? self::reserve($id, $wanted) : 0;

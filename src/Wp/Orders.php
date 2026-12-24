@@ -200,7 +200,7 @@ final class Orders
         foreach ($order->get_items() as $id => $item) {
             $session = Stored::number($item->get_meta(self::SESSION));
             if ($session > 0) {
-                $seats[$session][(int) $id] = max(0, $item->get_quantity() - abs($order->get_qty_refunded_for_item($id)));
+                $seats[$session][(int) $id] = max(0, $item->get_quantity() - abs($order->get_qty_refunded_for_item((int) $id)));
             }
         }
 

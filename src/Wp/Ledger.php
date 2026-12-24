@@ -127,8 +127,7 @@ final class Ledger
     }
 
     /**
-     * WooCommerce's own transactions, because an order may already be inside one. The database may give up one of two that
-     * wait for each other; that one is tried again from the start.
+     * The database may give up one of two that wait for each other; that one is tried again from the start.
      *
      * @param \Closure(Session): ?Seats $change
      */
@@ -136,19 +135,17 @@ final class Ledger
     {
         for ($try = 1; ; ++$try) {
             $room = Timetable::session($id)->room ?? throw new \RuntimeException("There is no session {$id}.");
-            wc_transaction_query('start');
             try {
-                Tables::rows('SELECT id FROM %i WHERE id = %d FOR UPDATE', Tables::name('room'), $room);
-                $session = Timetable::session($id, true);
-                if ($session?->room !== $room) {
-                    throw new \RuntimeException('The session was moved or removed.');
-                }
-                $answer = $change($session);
-                wc_transaction_query('commit');
+                return Tables::together(static function () use ($id, $room, $change): ?Seats {
+                    Tables::rows('SELECT id FROM %i WHERE id = %d FOR UPDATE', Tables::name('room'), $room);
+                    $session = Timetable::session($id, true);
+                    if ($session?->room !== $room) {
+                        throw new \RuntimeException('The session was moved or removed.');
+                    }
 
-                return $answer;
+                    return $change($session);
+                });
             } catch (\RuntimeException $error) {
-                wc_transaction_query('rollback');
                 if ($try === self::TRIES) {
                     throw $error;
                 }
@@ -170,8 +167,7 @@ final class Ledger
                 ...Tables::rows($lock ? $bookings . ' FOR UPDATE' : $bookings, Tables::name('booking'), $one->id, $own ? $order : 0),
             ]);
         }
-        $size = Stored::number(Tables::rows('SELECT size FROM %i WHERE id = %d', Tables::name('room'), $session->room)[0]['size'] ?? 0);
 
-        return Seats::of($session, $size, $others, $taken);
+        return Seats::of($session, Timetable::room($session->room)->size ?? 0, $others, $taken);
     }
 }

@@ -18,7 +18,7 @@ final class OrdersTest extends ShopTestCase
     public function testFromTheCartToABooking(): void
     {
         $order = $this->order(4);
-        self::assertSame(['2100-01-05 09:00 – 12:00', 'Hall'], array_map(static fn(string $key): mixed => array_values($order->get_items())[0]?->get_meta($key), ['Date', 'Place']));
+        self::assertSame(['2100-01-05 09:00 – 12:00', 'Hall'], array_map(static fn(string $key): mixed => array_values($order->get_items())[0]->get_meta($key), ['Date', 'Place']));
         self::cart()->empty_cart();
         self::assertSame(2, self::left($this->class), 'some payments take a while after the cart is empty');
 
