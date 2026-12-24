@@ -152,6 +152,10 @@ final class TimetablePageTest extends ShopTestCase
         self::assertStringContainsString('<td>Ann Lee</td><td>ann@example.org</td><td>2</td><td>Bo &lt;i&gt; (bo@example.org)<br><em>Not known yet</em></td>', $html);
         self::assertStringNotContainsString('Remove this session', $html);
 
+        $this->send('sessions_change', ['session' => (string) $this->class, 'most' => '6', 'private' => '1']);
+        self::assertStringContainsString('sessions_key=' . (Timetable::session($this->class)->secret ?? '?'), self::page(['session' => (string) $this->class]));
+        self::assertStringContainsString('(private)', self::page(['month' => '2100-01']));
+        self::assertStringContainsString('Private: ∅ → ✓', self::page(['history' => '1']));
         $this->send('sessions_change', ['session' => (string) $this->class, 'most' => '20', 'over' => '1']);
         self::assertSame([20, true], [Timetable::session($this->class)?->most, Timetable::session($this->class)?->over]);
         $this->send('sessions_change', ['session' => (string) $this->class, 'most' => '']);

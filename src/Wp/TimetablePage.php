@@ -77,7 +77,7 @@ final class TimetablePage
         $from = Screen::sent('from');
         try {
             $schedule = new Schedule($days, Screen::sent('time'), Stored::number($_POST['length'] ?? 0), $from, Screen::sent('until') ?: $from, Stored::number($_POST['weeks'] ?? 1), $except === false ? [] : $except);
-            $made = Timetable::plan($product->get_id(), Stored::number($_POST['room'] ?? 0), $schedule, self::most(), isset($_POST['over']));
+            $made = Timetable::plan($product->get_id(), Stored::number($_POST['room'] ?? 0), $schedule, self::most(), isset($_POST['over']), isset($_POST['private']));
         } catch (\InvalidArgumentException) {
             return ['plan' => 1, 'result' => 'wrong'];
         }
@@ -101,10 +101,11 @@ final class TimetablePage
         $state = static function () use ($id, $session): array {
             $now = Timetable::session($id);
 
-            return [__('Most people', 'wp-woo-bookings') => (string) $now?->most, __('More than the room', 'wp-woo-bookings') => $now?->over === true ? '✓' : ''] + PricesPage::known($session->product, 0, $id);
+            return [__('Most people', 'wp-woo-bookings') => (string) $now?->most, __('More than the room', 'wp-woo-bookings') => $now?->over === true ? '✓' : '', __('Private', 'wp-woo-bookings') => ($now->secret ?? '') === '' ? '' : '✓'] + PricesPage::known($session->product, 0, $id);
         };
         History::watch($id, __('Session', 'wp-woo-bookings'), $state, static function () use ($id, $session, $prices): void {
             Timetable::limit($id, self::most(), isset($_POST['over']));
+            Timetable::hide($id, isset($_POST['private']));
             foreach ($prices as $kind => $price) {
                 Prices::set($session->product, 0, $id, $kind, $price);
             }
@@ -225,7 +226,7 @@ final class TimetablePage
             $names[$session->product] ??= self::product($session->product);
             $room = $rooms[$session->room] ?? null;
             $rows[] = [
-                Screen::link(['session' => $session->id], Words::at($session, $room), 'row-title'),
+                Screen::link(['session' => $session->id], Words::at($session, $room), 'row-title') . ($session->secret === '' ? '' : ' ' . esc_html__('(private)', 'wp-woo-bookings')),
                 Screen::link(['prices' => $session->product], $names[$session->product], ''),
                 esc_html($room->name ?? ''),
                 (string) ($booked[$session->id] ?? 0),
@@ -322,15 +323,16 @@ final class TimetablePage
                 __('Last day', 'wp-woo-bookings') => Screen::input('until', '', '', 'date'),
                 __('Every how many weeks', 'wp-woo-bookings') => Screen::input('weeks', '1', 'min="1" required class="small-text"', 'number'),
                 __('Not on these days', 'wp-woo-bookings') => Screen::input('except', '', 'class="regular-text" placeholder="2100-12-25, 2100-12-26"'),
-            ] + self::limits(null, false));
+            ] + self::limits(null, false, false));
     }
 
     /** @return array<string, string> */
-    private static function limits(?int $most, bool $over): array
+    private static function limits(?int $most, bool $over, bool $private): array
     {
         return [
             __('Most people (empty for as many as fit in the room)', 'wp-woo-bookings') => Screen::input('most', (string) $most, 'min="0" class="small-text"', 'number'),
             __('May have more people than fit in the room', 'wp-woo-bookings') => '<input type="checkbox" name="over" value="1"' . ($over ? ' checked' : '') . '>',
+            __('Private: only who has the link sees it and can book it', 'wp-woo-bookings') => '<input type="checkbox" name="private" value="1"' . ($private ? ' checked' : '') . '>',
         ];
     }
 
@@ -350,7 +352,8 @@ final class TimetablePage
             }
         }
         echo '<h1>' . esc_html(self::product($session->product)) . '</h1><p>' . esc_html(implode(', ', array_column(Words::describe($session), 'value')) . '. ' . __('Seats left:', 'wp-woo-bookings') . ' ' . self::left($session, Ledger::seats($session))) . '</p>'
-            . Screen::form('sessions_change', ['session' => $id], self::limits($session->most, $session->over) + PricesPage::fields($session->product, $id))
+            . ($session->secret === '' ? '' : '<p><label>' . esc_html__('The link to this private session', 'wp-woo-bookings') . ' <input type="text" readonly class="large-text" value="' . esc_attr(Calendar::address($session)) . '"></label></p>')
+            . Screen::form('sessions_change', ['session' => $id], self::limits($session->most, $session->over, $session->secret !== '') + PricesPage::fields($session->product, $id))
             . '<p>' . Screen::link(['prices' => $session->product], __('All prices of this product', 'wp-woo-bookings'), '') . '</p>'
             . '<h2>' . esc_html__('Who booked', 'wp-woo-bookings') . '</h2>'
             . Screen::table([__('Name', 'wp-woo-bookings'), __('Email', 'wp-woo-bookings'), __('Seats', 'wp-woo-bookings'), __('Who comes', 'wp-woo-bookings'), __('Order', 'wp-woo-bookings')], $rows, __('Nobody yet.', 'wp-woo-bookings'))

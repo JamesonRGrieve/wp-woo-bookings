@@ -233,7 +233,7 @@ final class Changes
      */
     private static function others(\WC_Order $order, int $item, Session $session, int $seats): array
     {
-        $others = array_values(array_filter(Timetable::between(time(), time() + self::AHEAD, $session->product), static fn(Session $other): bool => $other->id !== $session->id && Rules::open($other)));
+        $others = array_values(array_filter(Timetable::between(time(), time() + self::AHEAD, $session->product), static fn(Session $other): bool => $other->id !== $session->id && $other->secret === '' && Rules::open($other)));
         $left = Ledger::all($others);
         $kind = Orders::kind($order, $item);
         $price = Prices::of($session)[$kind]->price ?? null;

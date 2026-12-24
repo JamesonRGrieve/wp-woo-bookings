@@ -13,6 +13,7 @@ final readonly class Session
      * @param int|null $most seats for this session alone; without it, the room decides
      * @param bool $over it may have more people than the room is for, because staff said so
      * @param non-empty-list<Meeting> $meetings
+     * @param string $secret in the link without which nobody sees it or books it; empty when everybody does
      */
     public function __construct(
         public int $id,
@@ -21,6 +22,7 @@ final readonly class Session
         public ?int $most,
         public bool $over,
         public array $meetings,
+        public string $secret = '',
     ) {}
 
     public function start(): int

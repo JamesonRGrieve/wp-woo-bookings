@@ -34,6 +34,7 @@ final class Calendar
         add_filter('woocommerce_product_add_to_cart_url', self::link(...), 10, 2);
         add_filter('woocommerce_product_add_to_cart_text', self::word(...), 10, 2);
         add_filter('woocommerce_get_price_html', self::lowest(...), 10, 2);
+        add_filter('wp_robots', self::robots(...));
     }
 
     /** `[sessions]` has every date, `[sessions product=12 room=3]` only those. */
@@ -89,9 +90,29 @@ final class Calendar
         return $product instanceof \WC_Product && Timetable::sells($product->get_id());
     }
 
+    /**
+     * Search engines don't list the link to a private session.
+     *
+     * @return array<array-key, mixed>
+     */
+    public static function robots(mixed $rules): array
+    {
+        return (isset($_GET[Cart::SECRET]) ? ['noindex' => true] : []) + Stored::list($rules);
+    }
+
+    /** The address that shows a private session, and nothing else. */
+    public static function address(Session $session): string
+    {
+        return add_query_arg(Cart::SECRET, $session->secret, (string) get_permalink($session->product));
+    }
+
     private static function page(int $product, int $room): string
     {
         self::style();
+        $only = Timetable::behind(Stored::text(wp_unslash($_GET[Cart::SECRET] ?? '')));
+        if ($only !== null && in_array($product, [0, $only->product], true) && in_array($room, [0, $only->room], true)) {
+            return self::form([$only], $product === 0, '', __('This date can no longer be booked.', 'wp-woo-bookings'));
+        }
         [$from, $until] = [Rules::from(), Rules::until()];
         $next = Timetable::next($product, $room, $from, $until);
         if ($next === null) {
@@ -99,7 +120,21 @@ final class Calendar
         }
         $month = self::month($next);
         $end = $month->modify('+1 month');
-        $all = array_values(array_filter(Timetable::between($month->getTimestamp(), $end->getTimestamp(), $product, $room), static fn(Session $session): bool => Rules::open($session) && $session->start() >= $month->getTimestamp()));
+        $all = array_values(array_filter(Timetable::between($month->getTimestamp(), $end->getTimestamp(), $product, $room), static fn(Session $session): bool => $session->secret === '' && $session->start() >= $month->getTimestamp()));
+        $before = Timetable::next($product, $room, $from, $until === 0 ? $month->getTimestamp() : min($until, $month->getTimestamp())) !== null;
+        $after = Timetable::next($product, $room, max($from, $end->getTimestamp() - 1), $until) !== null;
+
+        return self::form($all, $product === 0, self::head($month, $before, $after), __('There are no dates in this month.', 'wp-woo-bookings'));
+    }
+
+    /**
+     * @param list<Session> $sessions
+     * @param bool $named with the name of each product
+     * @param string $none what to say when none of them can be booked
+     */
+    private static function form(array $sessions, bool $named, string $head, string $none): string
+    {
+        $all = array_values(array_filter($sessions, Rules::open(...)));
         $products = self::products($all);
         $usual = array_map(static fn(\WC_Product $product): string => $product->get_price_html(), $products); // once, because it asks the database
         $seats = Ledger::all($all, Cart::token());
@@ -113,14 +148,14 @@ final class Calendar
             if ($kinds !== [] && isset($products[$session->product], $seats[$session->id])) {
                 $places = $places || isset($kinds[0]);
                 $open += $seats[$session->id]->left > 0 ? 1 : 0;
-                $lines .= self::line($session, $seats[$session->id], $products[$session->product], $rooms[$session->room] ?? null, $kinds, $product === 0, $usual[$session->product] ?? '');
+                $lines .= self::line($session, $seats[$session->id], $products[$session->product], $rooms[$session->room] ?? null, $kinds, $named, $usual[$session->product] ?? '');
             }
         }
-        $before = Timetable::next($product, $room, $from, $until === 0 ? $month->getTimestamp() : min($until, $month->getTimestamp())) !== null;
-        $after = Timetable::next($product, $room, max($from, $end->getTimestamp() - 1), $until) !== null;
+        $secret = $head === '' ? $sessions[0]->secret ?? '' : '';
 
-        return Cart::messages() . '<form class="sessions" method="post" action="' . esc_url(home_url('/')) . '">' . self::head($month, $before, $after)
-            . ($lines === '' ? '<p class="sessions-none">' . esc_html__('There are no dates in this month.', 'wp-woo-bookings') . '</p>' : "<ul class=\"sessions-dates\">{$lines}</ul>")
+        return Cart::messages() . '<form class="sessions" method="post" action="' . esc_url(home_url('/')) . '">' . $head
+            . ($secret === '' ? '' : '<input type="hidden" name="' . Cart::SECRET . '" value="' . esc_attr($secret) . '">')
+            . ($lines === '' ? '<p class="sessions-none">' . esc_html($none) . '</p>' : "<ul class=\"sessions-dates\">{$lines}</ul>")
             . ($open === 0 ? '' : self::button($places)) . '</form>';
     }
 

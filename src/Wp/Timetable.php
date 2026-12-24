@@ -25,6 +25,30 @@ final class Timetable
         Clocks::settle($room);
     }
 
+    /** A session that becomes private again gets another link, so that an old one can be made useless. */
+    public static function hide(int $session, bool $private): void
+    {
+        if ($private) {
+            Tables::run("UPDATE %i SET secret = %s WHERE id = %d AND secret = ''", Tables::name('session'), self::secret(), $session);
+        } else {
+            Tables::run("UPDATE %i SET secret = '' WHERE id = %d", Tables::name('session'), $session);
+        }
+    }
+
+    private static function secret(): string
+    {
+        return wp_generate_password(24, false);
+    }
+
+    /** The private session that a link is for. */
+    public static function behind(string $secret): ?Session
+    {
+        $row = $secret === '' ? null : Tables::rows('SELECT id, secret FROM %i WHERE secret = %s', Tables::name('session'), $secret)[0] ?? null;
+
+        // The database doesn't tell capitals apart.
+        return $row === null || !hash_equals(Stored::text($row['secret'] ?? ''), $secret) ? null : self::session(Stored::number($row['id'] ?? 0));
+    }
+
     /** Seats that are booked stay booked, also when there are more of them than this. */
     public static function limit(int $session, ?int $most, bool $over): void
     {
@@ -72,10 +96,10 @@ final class Timetable
     }
 
     /** @param non-empty-list<Meeting> $meetings */
-    public static function addSession(int $product, int $room, array $meetings, ?int $most = null, bool $over = false): int
+    public static function addSession(int $product, int $room, array $meetings, ?int $most = null, bool $over = false, bool $private = false): int
     {
         $zone = self::room($room)->zone ?? wp_timezone();
-        $id = Tables::together(static fn(): int => self::insert($product, $room, $zone, $meetings, $most, $over));
+        $id = Tables::together(static fn(): int => self::insert($product, $room, $zone, $meetings, $most, $over, $private));
         update_post_meta($product, self::BOOKABLE, 'yes');
 
         return $id;
@@ -89,19 +113,19 @@ final class Timetable
      *
      * @throws \InvalidArgumentException for a schedule or a room that can't be
      */
-    public static function plan(int $product, int $room, Schedule $schedule, ?int $most = null, bool $over = false): array
+    public static function plan(int $product, int $room, Schedule $schedule, ?int $most = null, bool $over = false, bool $private = false): array
     {
         $zone = self::room($room)->zone ?? throw new \InvalidArgumentException('There is no such room.');
         $meetings = $schedule->meetings($zone);
 
-        $made = Tables::together(static function () use ($product, $room, $zone, $meetings, $most, $over): array {
+        $made = Tables::together(static function () use ($product, $room, $zone, $meetings, $most, $over, $private): array {
             // Two people who send the same schedule wait for each other here.
             Tables::rows('SELECT id FROM %i WHERE id = %d FOR UPDATE', Tables::name('room'), $room);
             $rows = Tables::rows('SELECT m.start_at FROM %i s JOIN %i m ON m.session = s.id WHERE s.product = %d AND s.room = %d FOR UPDATE', Tables::name('session'), Tables::name('meeting'), $product, $room);
             $there = array_map(static fn(array $row): int => Stored::number($row['start_at'] ?? 0), $rows);
             $new = array_filter($meetings, static fn(Meeting $meeting): bool => !in_array($meeting->start, $there, true));
 
-            return array_values(array_map(static fn(Meeting $meeting): int => self::insert($product, $room, $zone, [$meeting], $most, $over), $new));
+            return array_values(array_map(static fn(Meeting $meeting): int => self::insert($product, $room, $zone, [$meeting], $most, $over, $private), $new));
         });
         update_post_meta($product, self::BOOKABLE, 'yes'); // after it, because WordPress would remember it even when nothing was saved
 
@@ -109,9 +133,9 @@ final class Timetable
     }
 
     /** @param non-empty-list<Meeting> $meetings */
-    private static function insert(int $product, int $room, \DateTimeZone $zone, array $meetings, ?int $most, bool $over): int
+    private static function insert(int $product, int $room, \DateTimeZone $zone, array $meetings, ?int $most, bool $over, bool $private): int
     {
-        Tables::run('INSERT INTO %i (product, room, over_room) VALUES (%d, %d, %d)', Tables::name('session'), $product, $room, (int) $over);
+        Tables::run('INSERT INTO %i (product, room, over_room, secret) VALUES (%d, %d, %d, %s)', Tables::name('session'), $product, $room, (int) $over, $private ? self::secret() : '');
         $id = Tables::database()->insert_id;
         if ($most !== null) {
             Tables::run('UPDATE %i SET most = %d WHERE id = %d', Tables::name('session'), $most, $id);
@@ -157,7 +181,7 @@ final class Timetable
     }
 
     /**
-     * The first that begins after this time, full or not.
+     * The first that begins after this time and that everybody may see, full or not.
      *
      * @param int $until 0 for no limit
      *
@@ -165,7 +189,7 @@ final class Timetable
      */
     public static function next(int $product, int $room, int $after, int $until = 0): ?Session
     {
-        $row = Tables::rows('SELECT s.id, MIN(m.start_at) AS begins FROM %i s JOIN %i m ON m.session = s.id WHERE %d IN (0, s.product) AND %d IN (0, s.room) GROUP BY s.id HAVING begins > %d AND (%d = 0 OR begins < %d) ORDER BY begins LIMIT 1', Tables::name('session'), Tables::name('meeting'), $product, $room, $after, $until, $until)[0] ?? null;
+        $row = Tables::rows('SELECT s.id, MIN(m.start_at) AS begins FROM %i s JOIN %i m ON m.session = s.id WHERE %d IN (0, s.product) AND %d IN (0, s.room) AND s.secret = %s GROUP BY s.id HAVING begins > %d AND (%d = 0 OR begins < %d) ORDER BY begins LIMIT 1', Tables::name('session'), Tables::name('meeting'), $product, $room, '', $after, $until, $until)[0] ?? null;
 
         return $row === null ? null : self::session(Stored::number($row['id'] ?? 0));
     }
@@ -194,7 +218,7 @@ final class Timetable
             $id = Stored::number($row['id'] ?? 0);
             $meetings = $sessions[$id]->meetings ?? [];
             $meetings[] = new Meeting(Stored::number($row['start_at'] ?? 0), Stored::number($row['end_at'] ?? 0));
-            $sessions[$id] = new Session($id, Stored::number($row['product'] ?? 0), Stored::number($row['room'] ?? 0), isset($row['most']) ? Stored::number($row['most']) : null, Stored::number($row['over_room'] ?? 0) === 1, $meetings);
+            $sessions[$id] = new Session($id, Stored::number($row['product'] ?? 0), Stored::number($row['room'] ?? 0), isset($row['most']) ? Stored::number($row['most']) : null, Stored::number($row['over_room'] ?? 0) === 1, $meetings, Stored::text($row['secret'] ?? ''));
         }
 
         return array_values($sessions);

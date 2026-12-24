@@ -38,6 +38,45 @@ final class CalendarTest extends ShopTestCase
         self::assertTrue(wp_style_is('sessions'));
     }
 
+    public function testAPrivateSessionNeedsItsLink(): void
+    {
+        $private = Timetable::addSession($this->product, $this->room, [self::meeting(1)], 4, false, true);
+        $session = Timetable::session($private);
+        self::assertNotNull($session);
+        self::assertStringNotContainsString("value=\"{$private}\"", do_shortcode('[sessions]'));
+        self::assertStringContainsString("sessions_key={$session->secret}", Calendar::address($session));
+        self::assertArrayNotHasKey('noindex', Calendar::robots([]));
+
+        $_GET['sessions_key'] = strrev($session->secret);
+        self::assertStringNotContainsString("value=\"{$private}\"", do_shortcode('[sessions]'));
+        $_GET['sessions_key'] = $session->secret;
+        self::assertSame(['noindex' => true], Calendar::robots([]));
+        $page = do_shortcode("[sessions product={$this->product}]");
+        self::assertStringContainsString("value=\"{$private}\"", $page);
+        self::assertStringContainsString("name=\"sessions_key\" value=\"{$session->secret}\"", $page);
+        self::assertStringNotContainsString("value=\"{$this->class}\"", $page, 'only this one');
+        self::assertStringNotContainsString("value=\"{$private}\"", do_shortcode('[sessions product=987654]'));
+
+        self::choose($private, 1);
+        self::assertSame([], self::chosen());
+        self::assertStringContainsString('only be booked with the link', self::said());
+        $_POST = ['sessions_session' => (string) $private, 'sessions_seats' => '2', 'sessions_key' => $session->secret];
+        do_action('wp_loaded');
+        self::assertSame([[2], 2], [self::chosen(), self::left($private)]);
+
+        Timetable::hide($private, false);
+        self::assertStringContainsString("value=\"{$private}\"", do_shortcode('[sessions]'));
+        Timetable::hide($private, true);
+        self::assertStringNotContainsString("value=\"{$private}\"", do_shortcode('[sessions]'), 'the old link shows only what everybody sees');
+    }
+
+    public function testAPrivateSessionThatHasBegun(): void
+    {
+        $private = Timetable::addSession($this->product, $this->room, [new Meeting(time() - 60, time() + 3600)], null, false, true);
+        $_GET['sessions_key'] = Timetable::session($private)->secret ?? '';
+        self::assertStringContainsString('This date can no longer be booked.', do_shortcode('[sessions]'));
+    }
+
     public function testFromMonthToMonth(): void
     {
         Timetable::plan($this->product, $this->room, new Schedule([1], '00:00', 60, '2100-02-01', '2100-02-01'));

@@ -95,6 +95,15 @@ final class ChangesTest extends ShopTestCase
         self::assertSame([[], [$order->get_id() => 2]], [Ledger::orders($this->class), Ledger::orders($this->later)], 'the order knows it too');
     }
 
+    public function testNobodyMovesToAPrivateDate(): void
+    {
+        [$order, $item] = $this->order(1);
+        Timetable::hide($this->later, true);
+        self::assertStringNotContainsString('Another date', self::page($order));
+        self::send($order, $item, $this->later);
+        self::assertStringContainsString('nothing was changed', self::said());
+    }
+
     public function testADateThatCannotBe(): void
     {
         [$order, $item] = $this->order(3);

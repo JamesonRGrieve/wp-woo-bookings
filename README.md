@@ -7,6 +7,7 @@ pay like for any other product. No seat is sold twice. Free, without a paid tier
 
 - **Sessions**: each date is a session of its own, with its product, its room and its number of seats. Plan a single one,
   or a whole season from weekdays and times. After that you can change or remove every session by itself.
+- **Private sessions** for a company or a school: nobody sees them without the link, which you find on the page of the session.
 - **Rooms** with a number of people, an address and a time zone. Two classes in one room at the same time share its seats.
 - **Prices for each kind of person**, such as adult and child, and others for a room or a single session.
 - **Who comes**: the buyer gives the names after paying, or later through a link in the email. Nobody has to have an

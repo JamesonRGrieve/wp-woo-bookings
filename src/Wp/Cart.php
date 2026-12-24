@@ -20,6 +20,9 @@ final class Cart
     public const KINDS = 'sessions_kinds';
     public const KIND = 'sessions_kind';
 
+    /** What the link to a private session knows. */
+    public const SECRET = 'sessions_key';
+
     /** In the session of WooCommerce, which keeps it when a visitor signs in; its own number changes then. */
     private const TOKEN = 'sessions_cart';
 
@@ -69,7 +72,12 @@ final class Cart
         }
         $kinds = Stored::list(Stored::list($_POST[self::KINDS] ?? null)[$id] ?? null);
         $seats = $kinds === [] ? [max(1, Stored::number($_POST[self::SEATS] ?? 1))] : array_filter(array_map(Stored::number(...), $kinds));
-        $added = self::add($cart, $id, $seats);
+        $secret = Timetable::session($id)->secret ?? '';
+        $may = $secret === '' || hash_equals($secret, Stored::text(wp_unslash($_POST[self::SECRET] ?? '')));
+        if (!$may) {
+            wc_add_notice(__('This date can only be booked with the link to it.', 'wp-woo-bookings'), 'error');
+        }
+        $added = $may && self::add($cart, $id, $seats);
         self::remember();
         $back = wp_get_referer();
         wp_safe_redirect($added || $back === false ? wc_get_cart_url() : $back) && exit;
