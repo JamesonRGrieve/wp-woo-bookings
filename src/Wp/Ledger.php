@@ -222,6 +222,16 @@ final class Ledger
         return $seats;
     }
 
+    /**
+     * The seats that nobody booked, also when somebody has them in a cart.
+     *
+     * @phpstan-impure
+     */
+    public static function unsold(Session $session): int
+    {
+        return Seats::of($session, Timetable::room($session->room)->size ?? 0, Timetable::beside($session), self::booked($session->start(), $session->end()))->left;
+    }
+
     /** Whether an order that isn't paid still has time. */
     public static function waits(int $order): bool
     {

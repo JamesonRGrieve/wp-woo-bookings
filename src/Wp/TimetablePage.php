@@ -135,7 +135,7 @@ final class TimetablePage
     /** @return array<string, int|string> */
     private static function rules(): array
     {
-        $rules = ['close' => Rules::CLOSE, 'ahead' => Rules::AHEAD, 'move' => Rules::MOVE, 'cancel' => Rules::CANCEL, 'prices' => Rules::PRICES, 'fee' => Rules::FEE, 'fee_hours' => Rules::FEE_HOURS];
+        $rules = ['close' => Rules::CLOSE, 'ahead' => Rules::AHEAD, 'move' => Rules::MOVE, 'cancel' => Rules::CANCEL, 'prices' => Rules::PRICES, 'fee' => Rules::FEE, 'fee_hours' => Rules::FEE_HOURS, 'alert' => Rules::ALERT];
         History::watch(0, __('Rules', 'wp-woo-bookings'), static fn(): array => array_map(Rules::get(...), $rules), static function () use ($rules): void {
             foreach ($rules as $field => $rule) {
                 Rules::set($rule, Screen::sent($field));
@@ -254,6 +254,7 @@ final class TimetablePage
                 __('Fee for moving a booking (empty for none)', 'wp-woo-bookings') => Screen::input('fee', wc_format_localized_price(Rules::get(Rules::FEE)), 'size="8" inputmode="decimal"'),
                 __('The fee is due from so many hours before (empty for always)', 'wp-woo-bookings') => Screen::input('fee_hours', Rules::get(Rules::FEE_HOURS), 'min="0" class="small-text"', 'number'),
                 __('Cancel until so many hours before (empty for never)', 'wp-woo-bookings') => Screen::input('cancel', Rules::get(Rules::CANCEL), 'min="0" class="small-text"', 'number'),
+                __('Email me when a session is full or has only so many seats left (empty for no email)', 'wp-woo-bookings') => Screen::input('alert', Rules::get(Rules::ALERT), 'min="0" class="small-text"', 'number'),
             ]);
     }
 

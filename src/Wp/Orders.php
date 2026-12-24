@@ -115,6 +115,7 @@ final class Orders
         $item->save();
         History::note($from->id, $history);
         History::note($to->id, $history);
+        Alerts::look($to->id);
 
         /* translators: 1: name of a course and number of places, 2: a date and time, 3: a date and time */
         return sprintf(__('%1$s was moved from %2$s to %3$s.', 'wp-woo-bookings'), $item->get_name() . ' × ' . Ledger::line($item->get_id()), Words::when($from), Words::when($to));
@@ -248,6 +249,7 @@ final class Orders
             if (!self::try(static fn(): bool => Ledger::book($order->get_id(), $session, array_filter($items), $cart) === null)) {
                 $full[] = self::name($session);
             }
+            Alerts::look($session);
         }
         if ($full === []) {
             return;

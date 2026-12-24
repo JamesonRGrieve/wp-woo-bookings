@@ -21,6 +21,7 @@ pay like for any other product. No seat is sold twice. Free, without a paid tier
 - **Staff** book for somebody who calls or stands at the desk, and move a booking to another date.
 - **Change the day, the time or the room** of a session that people booked already, or give it more days: everybody keeps
   their places, their orders say the new time, and they get an email.
+- **An email to you** when a session has only a few seats left, and when it is full. Seats in a cart don't count.
 - **A history** of who changed what, and **a check** that every order has the seats it says.
 - **For everybody**: the list of dates works with a keyboard, a screen reader and without JavaScript.
 
