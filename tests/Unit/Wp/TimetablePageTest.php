@@ -58,6 +58,7 @@ final class TimetablePageTest extends ShopTestCase
         self::assertStringContainsString('Start with a room', $html);
         self::assertStringNotContainsString('Plan sessions', $html);
         self::assertStringContainsString('Add a room</h1>', self::page(['room' => '0']));
+        self::assertStringContainsString('Bring bookings over from WooCommerce Bookings</h1>', self::page(['takeover' => '1']));
     }
 
     public function testTheMonth(): void

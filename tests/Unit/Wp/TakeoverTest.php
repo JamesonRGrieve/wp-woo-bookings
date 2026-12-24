@@ -157,7 +157,7 @@ final class TakeoverTest extends ShopTestCase
         $course = Timetable::addSession($this->product, $this->room, [new Meeting(self::START + 86400, self::START + 90000), new Meeting(self::START + 93600, self::START + 97200)]);
         $row = ['start' => gmdate('Y-m-d\TH:i:sP', self::START + 86400), 'end' => gmdate('Y-m-d\TH:i:sP', self::START + 97200)] + $this->row($this->sold(), 1);
         self::assertStringContainsString('New sessions: 1.', $this->bring([$row]));
-        self::assertSame(10, self::left($course));
+        self::assertSame([], Ledger::orders($course));
     }
 
     public function testThePage(): void
