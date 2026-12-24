@@ -49,7 +49,7 @@ final class Calendar
         $own = $product instanceof \WC_Product && Timetable::sells($product->get_id());
         if ($own) {
             remove_action('woocommerce_simple_add_to_cart', 'woocommerce_simple_add_to_cart', 30);
-            echo self::page($product->get_id(), 0); // phpcs:ignore -- escaped where it is made
+            echo self::page($product->get_id(), 0);
         } elseif (has_action('woocommerce_simple_add_to_cart', 'woocommerce_simple_add_to_cart') === false) {
             add_action('woocommerce_simple_add_to_cart', 'woocommerce_simple_add_to_cart', 30);
         }
@@ -136,7 +136,7 @@ final class Calendar
             default => sprintf(_n('%d place left', '%d places left', $seats->left, 'wp-woo-bookings'), $seats->left),
         };
         $parts = [
-            'when' => esc_html(Words::when($session)),
+            'when' => esc_html(Words::at($session, $room)),
             'what' => $named ? esc_html($product->get_name()) : '',
             'where' => $room === null ? '' : esc_html(implode(', ', array_filter([$room->name, $room->address], static fn(string $part): bool => $part !== ''))),
             'price' => wp_kses_post($product->get_price_html()),

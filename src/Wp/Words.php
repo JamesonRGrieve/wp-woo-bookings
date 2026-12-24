@@ -17,7 +17,15 @@ final class Words
     /** Every meeting, in the format of the site and on the clock of the room. */
     public static function when(Session $session): string
     {
-        return self::meetings($session, Timetable::room($session->room));
+        return self::at($session, Timetable::room($session->room));
+    }
+
+    /** The same for a room that was read already. */
+    public static function at(Session $session, ?Room $room): string
+    {
+        $zone = $room->zone ?? wp_timezone();
+
+        return implode('; ', array_map(static fn(Meeting $meeting): string => self::meeting($meeting, $zone), $session->meetings));
     }
 
     /** @return list<array{key: string, value: string}> what a cart, an order and an email say */
@@ -26,16 +34,9 @@ final class Words
         $room = Timetable::room($session->room);
 
         return [
-            ['key' => __('Date', 'wp-woo-bookings'), 'value' => self::meetings($session, $room)],
+            ['key' => __('Date', 'wp-woo-bookings'), 'value' => self::at($session, $room)],
             ...($room === null ? [] : [['key' => __('Place', 'wp-woo-bookings'), 'value' => $room->name]]),
         ];
-    }
-
-    private static function meetings(Session $session, ?Room $room): string
-    {
-        $zone = $room->zone ?? wp_timezone();
-
-        return implode('; ', array_map(static fn(Meeting $meeting): string => self::meeting($meeting, $zone), $session->meetings));
     }
 
     /** With the name of the clock only when it isn't that of the site. */
