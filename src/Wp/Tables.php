@@ -1,0 +1,111 @@
+<?php
+
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+declare(strict_types=1);
+
+
+namespace Sessions\Wp;
+
+use Sessions\Stored;
+
+/** The plugin's own tables. Times are seconds since 1970. */
+final class Tables
+{
+    private const VERSION = '1';
+    private const OPTION = 'sessions_tables_version';
+
+    /** Also runs after an update, when nothing activates the plugin again. */
+    public static function install(): void
+    {
+        if (get_option(self::OPTION) === self::VERSION) {
+            return;
+        }
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        $columns = [
+            'room' => 'id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+                name varchar(200) NOT NULL,
+                address text NOT NULL,
+                size int(10) unsigned NOT NULL,
+                PRIMARY KEY  (id)',
+            'session' => 'id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+                product bigint(20) unsigned NOT NULL,
+                room bigint(20) unsigned NOT NULL,
+                most int(10) unsigned DEFAULT NULL,
+                over_room tinyint(1) NOT NULL DEFAULT 0,
+                PRIMARY KEY  (id),
+                KEY product (product),
+                KEY room (room)',
+            'meeting' => 'session bigint(20) unsigned NOT NULL,
+                start_at bigint(20) unsigned NOT NULL,
+                end_at bigint(20) unsigned NOT NULL,
+                PRIMARY KEY  (session, start_at),
+                KEY start_at (start_at)',
+            'hold' => 'owner varchar(64) NOT NULL,
+                session bigint(20) unsigned NOT NULL,
+                seats int(10) unsigned NOT NULL,
+                until bigint(20) unsigned NOT NULL,
+                PRIMARY KEY  (owner, session),
+                KEY session (session)',
+            'booking' => 'id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+                item bigint(20) unsigned NOT NULL,
+                order_id bigint(20) unsigned NOT NULL,
+                session bigint(20) unsigned NOT NULL,
+                seats int(10) unsigned NOT NULL,
+                PRIMARY KEY  (id),
+                UNIQUE KEY item (item),
+                KEY order_id (order_id),
+                KEY session (session)',
+        ];
+        foreach ($columns as $name => $definition) {
+            dbDelta('CREATE TABLE ' . self::name($name) . " ({$definition}) " . self::database()->get_charset_collate() . ';');
+        }
+        update_option(self::OPTION, self::VERSION);
+    }
+
+    public static function name(string $table): string
+    {
+        return self::database()->prefix . 'sessions_' . $table;
+    }
+
+    /**
+     * @param literal-string $query with `%i` for each table and `%d` or `%s` for each value
+     *
+     * @return list<array<array-key, mixed>>
+     *
+     * @phpstan-impure
+     */
+    public static function rows(string $query, int|string ...$values): array
+    {
+        $wpdb = self::database();
+        $rows = Stored::list($wpdb->get_results(Stored::text($wpdb->prepare($query, ...$values)), 'ARRAY_A'));
+        self::check();
+
+        return array_values(array_map(Stored::list(...), $rows));
+    }
+
+    /** @param literal-string $query */
+    public static function run(string $query, int|string ...$values): void
+    {
+        $wpdb = self::database();
+        $wpdb->query(Stored::text($wpdb->prepare($query, ...$values)));
+        self::check();
+    }
+
+    /** WordPress only notes an error, and forgets it at the next query. */
+    private static function check(): void
+    {
+        $error = self::database()->last_error;
+        if ($error !== '') {
+            throw new \RuntimeException($error);
+        }
+    }
+
+    public static function database(): \wpdb
+    {
+        /** @var \wpdb $wpdb */
+        global $wpdb;
+
+        return $wpdb;
+    }
+}

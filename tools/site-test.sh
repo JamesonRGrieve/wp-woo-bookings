@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The plugin on a throwaway WordPress, on a build runner lane, never on the desktop:
+#
+#   systemd-run --user --scope -p MemoryMax=<cap> -p MemorySwapMax=0 \
+#     taskset -c <cores> env PORT=<first of two ports> bash tools/site-test.sh <result dir>
+#
+# It installs the commit that is checked out next to WooCommerce, on MariaDB, and runs tests/WordPress/checks.py against
+# it: many visitors at the same moment, which the unit tests can't be. WordPress and WooCommerce come from wordpress.org;
+# everything is removed at the end.
+set -uo pipefail
+WP_IMAGE="docker.io/library/wordpress@sha256:50ab25a2d8495c847057edad73787e26b8246c984d238090efe0cc001e93897c" # cli-php8.3
+DB_IMAGE="docker.io/library/mariadb@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0"   # 11.4
+WORDPRESS=7.2 WOOCOMMERCE=11.4.1
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+name="$(basename "$repo")"
+result="${1:?usage: tools/site-test.sh <result dir>}"
+port="${PORT:?}"
+db_port=$((port + 1))
+job="wp-site-$$"
+store="/dev/shm/$job"
+site="http://127.0.0.1:$port"
+random_password() { head -c 24 /dev/urandom | base64 | tr -dc A-Za-z0-9; }
+DB_PASSWORD="$(random_password)"
+ADMIN_PASSWORD="$(random_password)"
+export ADMIN_PASSWORD
+
+if [ -n "$(git -C "$repo" --no-optional-locks status --porcelain)" ]; then
+	echo "site-test: FAIL, $repo has uncommitted changes; it tests one commit" >&2
+	exit 1
+fi
+mkdir -p "$result" && result="$(cd "$result" && pwd)" || exit 1
+mkdir -m 700 "$store" && mkdir "$store/plugin" "$store/bin" || exit 1
+podman() { command podman --root "$store/root" --runroot "$store/run" "$@"; }
+contained() { podman run --cgroups=disabled --network host "$@"; }
+cleanup() {
+	contained --rm -v "$job:/var/www/html" "$WP_IMAGE" cat /var/www/html/wp-content/debug.log >"$result/debug.log" 2>/dev/null
+	podman rm -f -v -t 5 "$job-web" "$job-db" >/dev/null 2>&1
+	command podman unshare rm -rf "$store"
+}
+trap cleanup EXIT
+trap 'exit 143' TERM INT
+
+echo "memory_limit=1G" >"$store/site.ini" || exit 1 # wp starts further PHP processes, which a -d would not reach
+
+# wp-cli without its admin mode, in which a plugin's redirect ends a command silently. checks.py calls it too.
+cat >"$store/bin/wp" <<-WP
+	#!/usr/bin/env bash
+	exec podman --root "$store/root" --runroot "$store/run" run --cgroups=disabled --network host --rm -i --user 33:33 \
+		-v "$job:/var/www/html" -v "$store/site.ini:/usr/local/etc/php/conf.d/zz-site.ini:ro" "$WP_IMAGE" php /usr/local/bin/wp --context=cli "\$@"
+WP
+chmod +x "$store/bin/wp"
+wp() { "$store/bin/wp" "$@"; }
+
+prepare() {
+	git -C "$repo" archive HEAD | tar -x -C "$store/plugin" || return 1
+	contained --rm -v "$store/plugin:/app" -w /app -e COMPOSER_IPRESOLVE=4 docker.io/library/composer:2 \
+		composer install --no-dev --no-interaction --no-progress --no-scripts || return 1
+	podman volume create "$job" >/dev/null || return 1
+	contained -d --name "$job-db" -e MARIADB_DATABASE=wp -e MARIADB_USER=wp -e MARIADB_PASSWORD="$DB_PASSWORD" \
+		-e MARIADB_RANDOM_ROOT_PASSWORD=1 "$DB_IMAGE" --bind-address=127.0.0.1 --port="$db_port" --innodb-flush-log-at-trx-commit=0 || return 1
+	local deadline=$((SECONDS + 300))
+	until podman exec "$job-db" mariadb -h 127.0.0.1 -P "$db_port" --protocol=tcp -uwp -p"$DB_PASSWORD" -e 'SELECT 1' wp >/dev/null 2>&1; do
+		[ "$SECONDS" -lt "$deadline" ] || { podman logs --tail 40 "$job-db"; return 1; }
+		sleep 2
+	done
+	contained --rm --user 0:0 -v "$job:/var/www/html" "$WP_IMAGE" chown -R 33:33 /var/www/html || return 1
+	wp core download --version="$WORDPRESS" --quiet || return 1
+	wp config create --dbname=wp --dbuser=wp --dbpass="$DB_PASSWORD" --dbhost="127.0.0.1:$db_port" --extra-php <<-'PHP' || return 1
+		define('DISABLE_WP_CRON', true);
+		define('WP_DEBUG', true);
+		define('WP_DEBUG_LOG', true);
+		define('WP_DEBUG_DISPLAY', false);
+	PHP
+	wp core install --url="$site" --title="Sample Fair" --admin_user=morgan --admin_password="$ADMIN_PASSWORD" \
+		--admin_email=morgan@example.com --skip-email || return 1
+	tar -C "$store/plugin" -c . | contained --rm -i --user 33:33 -v "$job:/var/www/html" "$WP_IMAGE" sh -c \
+		"mkdir -p /var/www/html/wp-content/plugins/$name && cd /var/www/html/wp-content/plugins/$name && tar -x && rm -r tests tools" || return 1
+	wp plugin install woocommerce --version="$WOOCOMMERCE" --activate || return 1
+	wp plugin activate "$name" || return 1
+	wp plugin is-active "$name" || { echo "$name is not active"; return 1; }
+	contained -d --name "$job-web" --user 33:33 -v "$job:/var/www/html" -v "$store/site.ini:/usr/local/etc/php/conf.d/zz-site.ini:ro" -e PHP_CLI_SERVER_WORKERS=12 "$WP_IMAGE" \
+		php /usr/local/bin/wp server --host=127.0.0.1 --port="$port" || return 1
+	curl -sS -o /dev/null --retry 20 --retry-delay 1 --retry-connrefused "$site/"
+}
+
+if ! prepare >"$result/prepare.log" 2>&1; then
+	tail -20 "$result/prepare.log"
+	echo "site-test: FAIL, the site could not be set up"
+	exit 1
+fi
+WP="$store/bin/wp" python3 -I "$repo/tests/WordPress/checks.py" "$site" morgan 2>&1 | tee "$result/checks.log"
+status="${PIPESTATUS[0]}"
+echo "site-test: $([ "$status" = 0 ] && echo PASS || echo FAIL) at $(git -C "$repo" rev-parse --short HEAD), WordPress $WORDPRESS, WooCommerce $WOOCOMMERCE"
+[ "$status" = 0 ]
