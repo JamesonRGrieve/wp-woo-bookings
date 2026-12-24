@@ -64,6 +64,30 @@ $soon = new Meeting(time() + 604800, time() + 608400);
 echo Timetable::addSession($old->product, $old->room, [$soon], 2);
 """
 
+# A course that staff confirm first, with two seats.
+ASKS = r"""
+use Sessions\Meeting;
+use Sessions\Wp\Requests;
+use Sessions\Wp\Timetable;
+$product = new WC_Product_Simple();
+$product->set_name('Private lesson');
+$product->set_regular_price('80');
+$product->set_virtual(true);
+$course = $product->save();
+Requests::set($course, true);
+echo Timetable::addSession($course, Timetable::addRoom('Studio', 2), [new Meeting(4102822800, 4102833600)]);
+"""
+ORDER = """
+$order = wc_get_order(%d);
+echo wp_json_encode([$order->get_status(), $order->get_date_paid() === null, $order->get_checkout_payment_url()]);
+"""
+# As the form on the page of the session sends it.
+CONFIRM = """
+wp_set_current_user(get_user_by('login', 'morgan')->ID);
+$_POST = ['_wpnonce' => wp_create_nonce('sessions_answer'), 'session' => %d, 'order' => %d, 'answer' => 'yes'];
+do_action('admin_post_sessions_answer');
+"""
+
 
 class Visitor:
     """One person's browser, with its own cookies and so its own cart."""
@@ -94,9 +118,9 @@ class Visitor:
         """Get the token for a checkout; a real page has it long before the button is pressed."""
         return self.ask(CART)[2]
 
-    def pay(self, nonce: str) -> tuple[int, str]:
-        """Send the block checkout, to be paid by bank transfer."""
-        order = {"billing_address": ADDRESS | {"email": "alex@example.com"}, "payment_method": "bacs"}
+    def pay(self, nonce: str, method: str = "bacs") -> tuple[int, str]:
+        """Send the block checkout, to be paid by bank transfer or, when there is nothing to pay yet, by nothing."""
+        order = {"billing_address": ADDRESS | {"email": "alex@example.com"}, "payment_method": method}
         headers = {"Content-Type": "application/json", "Nonce": nonce}
         status, text, _ = self.ask(CHECKOUT, json.dumps(order).encode(), headers)
         return status, text
@@ -214,6 +238,31 @@ class Checks:
         apart = self.wp("eval", "echo wp_json_encode(Sessions\\Wp\\Check::differences());")
         self.check("every order has the seats it says", passed=apart == "[]", found=apart)
 
+    def requests(self) -> None:
+        """Three people want one of two seats that staff confirm first."""
+        session = int(self.wp("eval", ASKS))
+        people = self.visitors()[:3]
+        nonces: list[str] = []
+        for who in people:
+            who.choose(session, 1)
+            nonces.append(who.nonce())
+            self.run_out()
+        cart = json.loads(people[2].ask(CART)[1])
+        self.check("the cart asks for no payment", passed=cart["needs_payment"] is False, found=cart["needs_payment"])
+        pairs = zip(people, nonces, strict=True)
+        answers = together([lambda who=who, nonce=nonce: who.pay(nonce, "") for who, nonce in pairs])
+        orders = [int(json.loads(text)["order_id"]) for status, text in answers if status == 200]
+        self.check("two of three can ask for a seat", passed=len(orders) == 2, found=answers)
+        states = [json.loads(self.wp("eval", ORDER % one))[:2] for one in orders]
+        self.check("they wait and have paid nothing", passed=states == [["on-hold", True]] * 2, found=states)
+        self.wp("eval", CONFIRM % (session, orders[0]))
+        status, unpaid, address = json.loads(self.wp("eval", ORDER % orders[0]))
+        self.check("after a yes it can be paid", passed=[status, unpaid] == ["pending", True], found=[status, unpaid])
+        link = urllib.parse.urlsplit(str(address))
+        page = people[0].ask(f"{link.path}?{link.query}")[1]
+        self.check("with the link in the email", passed="Bank transfer" in page, found=page[-600:])
+        self.check("and both keep their seats", passed=self.booked([session]) == 2, found=self.booked([session]))
+
     def log(self) -> None:
         """Look for our plugin in the error log."""
         read = "$log = WP_CONTENT_DIR . '/debug.log'; echo is_file($log) ? file_get_contents($log) : '';"
@@ -231,6 +280,7 @@ def main() -> int:
     checks.orders("three", 2)
     checks.page()
     checks.moves()
+    checks.requests()
     checks.log()
     print(f"{checks.failed} failed")
     return 1 if checks.failed else 0
