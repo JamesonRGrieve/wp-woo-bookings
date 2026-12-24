@@ -94,6 +94,9 @@ prepare() {
 	wp plugin install woocommerce --version="$WOOCOMMERCE" --activate || return 1
 	wp plugin activate "$name" || return 1
 	wp plugin is-active "$name" || { echo "$name is not active"; return 1; }
+	# WooCommerce refuses its own tables for orders when an active plugin hasn't said that it can work with them.
+	wp wc hpos enable || return 1
+	[ "$(wp option get woocommerce_custom_orders_table_enabled)" = yes ] || { echo "orders are still posts"; return 1; }
 	curl -fsS -o "$store/cache.zip" "https://downloads.wordpress.org/plugin/redis-cache.$CACHE.zip" || return 1
 	echo "$CACHE_SHA256  $store/cache.zip" | sha256sum --check --status || { echo "redis-cache $CACHE is not the file we know"; return 1; }
 	contained --rm -i --user 33:33 -v "$job:/var/www/html" "$WP_IMAGE" sh -c 'cat >/var/www/html/cache.zip' <"$store/cache.zip" || return 1

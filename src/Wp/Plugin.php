@@ -6,10 +6,13 @@ declare(strict_types=1);
 
 namespace Sessions\Wp;
 
+use Automattic\WooCommerce\Utilities\FeaturesUtil;
+
 final class Plugin
 {
     public static function boot(): void
     {
+        add_action('before_woocommerce_init', self::declare(...));
         add_action('init', Tables::install(...));
         // WordPress lets nobody switch the plugin on without WooCommerce, but it can still be missing after a failed update.
         add_action('woocommerce_loaded', Cart::register(...));
@@ -25,5 +28,11 @@ final class Plugin
         add_action('woocommerce_loaded', Waiting::register(...));
         add_action('woocommerce_loaded', Tickets::register(...));
         register_deactivation_hook(dirname(__DIR__, 2) . '/wp-woo-bookings.php', Reminders::stop(...));
+    }
+
+    /** Without this, WooCommerce keeps a shop on its old way to store orders. */
+    private static function declare(): void
+    {
+        FeaturesUtil::declare_compatibility('custom_order_tables', dirname(__DIR__, 2) . '/wp-woo-bookings.php');
     }
 }
