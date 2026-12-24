@@ -48,8 +48,11 @@ final class Changes
 
     public static function show(mixed $order): void
     {
+        if (!$order instanceof \WC_Order) {
+            return;
+        }
         $html = Cart::messages();
-        foreach ($order instanceof \WC_Order ? self::lines($order) : [] as $item => $session) {
+        foreach (self::lines($order) as $item => $session) {
             $html .= self::form($order, $item, $session);
         }
         if ($html !== '') {

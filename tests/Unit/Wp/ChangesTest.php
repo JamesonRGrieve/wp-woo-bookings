@@ -71,7 +71,7 @@ final class ChangesTest extends ShopTestCase
         $order = self::again($order);
         $line = $order->get_item($item);
         self::assertInstanceOf(\WC_Order_Item_Product::class, $line);
-        self::assertStringStartsWith((string) wp_date('Y-m-d H:i', self::soon(20)->start), Stored::text($line->get_meta('Date')));
+        self::assertSame(wp_date('Y-m-d H:i', self::soon(20)->start), substr(Stored::text($line->get_meta('Date')), 0, 16));
         self::assertCount(1, Stored::list($line->get_meta('Date', false)));
         self::assertContains('A customer moved a booking', $this->mailed);
 
@@ -151,6 +151,12 @@ final class ChangesTest extends ShopTestCase
         [$order, $item] = $this->order(1);
         self::send($order, $item, null, 'wc_order_guess');
         self::assertSame(5, self::left($this->class));
+    }
+
+    public function testNoOrderNoForm(): void
+    {
+        $this->expectOutputString('');
+        Changes::show(null);
     }
 
     public function testTheEmailSaysWhere(): void
