@@ -110,6 +110,18 @@ final class RequestsTest extends ShopTestCase
         self::assertSame('processing', self::again($order)->get_status());
     }
 
+    public function testTheBlockCheckoutKnowsItEarly(): void
+    {
+        self::choose($this->class, 1);
+        $order = wc_get_order(WC()->checkout()->create_order(['payment_method' => '']));
+        self::assertInstanceOf(\WC_Order::class, $order);
+        $order->delete_meta_data('_sessions_waits');
+        $order->set_status('checkout-draft');
+        self::assertTrue($order->needs_payment());
+        do_action('woocommerce_store_api_checkout_update_order_meta', $order);
+        self::assertFalse($order->needs_payment());
+    }
+
     public function testAnswersThatCannotBe(): void
     {
         $order = $this->order();

@@ -30,9 +30,9 @@ final class Requests
     {
         Screen::answer(self::ACTION, self::answer(...));
         add_filter('woocommerce_cart_needs_payment', self::cart(...), 10, 2);
-        // Before the seats are held, at 20.
+        // As early as each checkout allows: the block checkout soon asks how the order will be paid.
         add_action('woocommerce_checkout_order_created', self::mark(...), 15);
-        add_action('woocommerce_store_api_checkout_order_processed', self::mark(...), 15);
+        add_action('woocommerce_store_api_checkout_update_order_meta', self::mark(...));
         add_filter('woocommerce_order_needs_payment', self::needs(...), 10, 2);
         // An order without a payment counts as paid for WooCommerce. This one isn't: it waits.
         add_filter('woocommerce_valid_order_statuses_for_payment_complete', self::payable(...), 10, 2);
@@ -54,7 +54,7 @@ final class Requests
 
     public static function waits(\WC_Order $order): bool
     {
-        return $order->get_meta(self::WAITS) === 'yes' && $order->has_status(['pending', 'on-hold']);
+        return $order->get_meta(self::WAITS) === 'yes' && $order->has_status(['checkout-draft', 'pending', 'failed', 'on-hold']);
     }
 
     /** Whether staff confirmed it and it isn't paid yet. It keeps its seats meanwhile. */
