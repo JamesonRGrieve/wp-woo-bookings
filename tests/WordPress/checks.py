@@ -318,6 +318,7 @@ class Checks:
     def update(self) -> None:
         """Go back to the tables of the version before private sessions, and let the plugin update them."""
         self.wp("db", "query", "ALTER TABLE wp_sessions_session DROP COLUMN secret, DROP COLUMN told")
+        self.wp("db", "query", "DROP TABLE wp_sessions_instructor, wp_sessions_teaches")
         self.wp("option", "update", "sessions_tables_version", "4")
         self.visitors()[0].ask("/")
         columns = self.wp(
@@ -327,6 +328,8 @@ class Checks:
             "--skip-column-names",
         )
         self.check("an update adds what is missing", passed=len(columns.splitlines()) == 2, found=columns)
+        tables = self.wp("db", "query", "SHOW TABLES LIKE 'wp_sessions_teach%'", "--skip-column-names")
+        self.check("and a new table", passed=tables == "wp_sessions_teaches", found=tables)
         kept = int(self.wp("db", "query", "SELECT COUNT(*) FROM wp_sessions_session", "--skip-column-names"))
         self.check("and keeps the sessions", passed=kept >= sum(map(len, self.sessions.values())), found=kept)
 

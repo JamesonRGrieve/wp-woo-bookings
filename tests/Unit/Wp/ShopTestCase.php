@@ -52,7 +52,7 @@ abstract class ShopTestCase extends TestCase
     public static function clear(): void
     {
         Tables::install();
-        foreach (['room', 'session', 'meeting', 'hold', 'booking', 'attendee', 'kind', 'price', 'history'] as $table) {
+        foreach (['room', 'session', 'meeting', 'hold', 'booking', 'attendee', 'kind', 'price', 'history', 'instructor', 'teaches'] as $table) {
             Tables::run('DELETE FROM %i', Tables::name($table));
         }
     }

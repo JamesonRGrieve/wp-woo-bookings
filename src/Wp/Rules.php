@@ -25,6 +25,9 @@ final class Rules
     /** From how many seats left on the shop owner gets an email. Empty for none. */
     public const ALERT = 'sessions_alert_seats';
 
+    /** From how many hours before a session its instructors get the list of who comes. Empty for never. */
+    public const ROSTER = 'sessions_roster_hours';
+
     /** Whether a customer may also move to a date with another price. */
     public const PRICES = 'sessions_move_prices';
 
@@ -32,7 +35,7 @@ final class Rules
     public const FEE = 'sessions_move_fee';
     public const FEE_HOURS = 'sessions_move_fee_hours';
 
-    /** @param self::AHEAD|self::ALERT|self::CANCEL|self::CLOSE|self::FEE|self::FEE_HOURS|self::MOVE|self::PRICES $rule */
+    /** @param self::AHEAD|self::ALERT|self::CANCEL|self::CLOSE|self::FEE|self::FEE_HOURS|self::MOVE|self::PRICES|self::ROSTER $rule */
     public static function set(string $rule, string $number): void
     {
         $given = $rule === self::FEE
@@ -41,7 +44,7 @@ final class Rules
         update_option($rule, $given);
     }
 
-    /** @param self::AHEAD|self::ALERT|self::CANCEL|self::CLOSE|self::FEE|self::FEE_HOURS|self::MOVE|self::PRICES $rule */
+    /** @param self::AHEAD|self::ALERT|self::CANCEL|self::CLOSE|self::FEE|self::FEE_HOURS|self::MOVE|self::PRICES|self::ROSTER $rule */
     public static function get(string $rule): string
     {
         return Stored::text(get_option($rule, ''));

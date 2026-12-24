@@ -30,6 +30,7 @@ final class TimetablePage
         Desk::register();
         Retime::register();
         Bulk::register();
+        Instructors::register();
     }
 
     /** @return array<string, int|string> */
@@ -136,7 +137,7 @@ final class TimetablePage
     /** @return array<string, int|string> */
     private static function rules(): array
     {
-        $rules = ['close' => Rules::CLOSE, 'ahead' => Rules::AHEAD, 'move' => Rules::MOVE, 'cancel' => Rules::CANCEL, 'prices' => Rules::PRICES, 'fee' => Rules::FEE, 'fee_hours' => Rules::FEE_HOURS, 'alert' => Rules::ALERT];
+        $rules = ['close' => Rules::CLOSE, 'ahead' => Rules::AHEAD, 'move' => Rules::MOVE, 'cancel' => Rules::CANCEL, 'prices' => Rules::PRICES, 'fee' => Rules::FEE, 'fee_hours' => Rules::FEE_HOURS, 'alert' => Rules::ALERT, 'roster' => Rules::ROSTER];
         History::watch(0, __('Rules', 'wp-woo-bookings'), static fn(): array => array_map(Rules::get(...), $rules), static function () use ($rules): void {
             foreach ($rules as $field => $rule) {
                 Rules::set($rule, Screen::sent($field));
@@ -173,6 +174,8 @@ final class TimetablePage
             self::planForm();
         } elseif (isset($_GET['bulk'])) {
             Bulk::show();
+        } elseif (isset($_GET['people'])) {
+            Instructors::show(Stored::number($_GET['people']));
         } elseif (isset($_GET['history'])) {
             echo '<h1>' . esc_html__('History', 'wp-woo-bookings') . '</h1>' . History::table();
         } elseif (isset($_GET['check'])) {
@@ -214,6 +217,7 @@ final class TimetablePage
             . ($rooms === [] ? '' : Screen::link(['plan' => 1], __('Plan sessions', 'wp-woo-bookings'), 'page-title-action'))
             . ($rooms === [] ? '' : ' ' . Screen::link(['bulk' => 1], __('Add many', 'wp-woo-bookings'), 'page-title-action'))
             . ' ' . Screen::link(['room' => 0], __('Add a room', 'wp-woo-bookings'), 'page-title-action')
+            . ' ' . Screen::link(['people' => 0], __('Instructors', 'wp-woo-bookings'), 'page-title-action')
             . ' ' . Screen::link(['history' => 1], __('History', 'wp-woo-bookings'), 'page-title-action')
             . ' ' . Screen::link(['check' => 1], __('Check the orders', 'wp-woo-bookings'), 'page-title-action');
         if ($rooms === []) {
@@ -226,6 +230,7 @@ final class TimetablePage
         $sessions = Timetable::between($month->getTimestamp(), $end->getTimestamp());
         $seats = Ledger::all($sessions);
         $booked = Ledger::booked($month->getTimestamp(), $end->getTimestamp());
+        $teachers = Instructors::between($month->getTimestamp(), $end->getTimestamp());
         $names = [];
         $rows = [];
         foreach ($sessions as $session) {
@@ -237,12 +242,13 @@ final class TimetablePage
                 esc_html($room->name ?? ''),
                 (string) ($booked[$session->id] ?? 0),
                 isset($seats[$session->id]) ? esc_html(self::left($session, $seats[$session->id])) : '',
+                esc_html($teachers[$session->id] ?? ''),
             ];
         }
         echo '<h2>' . esc_html((string) wp_date('F Y', $month->getTimestamp())) . '</h2><p>'
             . Screen::link(['month' => $month->modify('-1 month')->format('Y-m')], __('Previous month', 'wp-woo-bookings'), 'button') . ' '
             . Screen::link(['month' => $end->format('Y-m')], __('Next month', 'wp-woo-bookings'), 'button') . '</p>'
-            . Screen::table([__('Date', 'wp-woo-bookings'), __('Product', 'wp-woo-bookings'), __('Room', 'wp-woo-bookings'), __('Booked', 'wp-woo-bookings'), __('Left', 'wp-woo-bookings')], $rows, __('Nothing is planned in this month.', 'wp-woo-bookings'));
+            . Screen::table([__('Date', 'wp-woo-bookings'), __('Product', 'wp-woo-bookings'), __('Room', 'wp-woo-bookings'), __('Booked', 'wp-woo-bookings'), __('Left', 'wp-woo-bookings'), __('Instructors', 'wp-woo-bookings')], $rows, __('Nothing is planned in this month.', 'wp-woo-bookings'));
         $places = [];
         foreach ($rooms as $room) {
             $places[] = [Screen::link(['room' => $room->id], $room->name, 'row-title'), esc_html($room->address), (string) $room->size, esc_html($room->zone->getName())];
@@ -259,6 +265,7 @@ final class TimetablePage
                 __('The fee is due from so many hours before (empty for always)', 'wp-woo-bookings') => Screen::input('fee_hours', Rules::get(Rules::FEE_HOURS), 'min="0" class="small-text"', 'number'),
                 __('Cancel until so many hours before (empty for never)', 'wp-woo-bookings') => Screen::input('cancel', Rules::get(Rules::CANCEL), 'min="0" class="small-text"', 'number'),
                 __('Email me when a session is full or has only so many seats left (empty for no email)', 'wp-woo-bookings') => Screen::input('alert', Rules::get(Rules::ALERT), 'min="0" class="small-text"', 'number'),
+                __('Email instructors who comes, so many hours before (empty for never)', 'wp-woo-bookings') => Screen::input('roster', Rules::get(Rules::ROSTER), 'min="0" class="small-text"', 'number'),
             ]);
     }
 
@@ -365,6 +372,7 @@ final class TimetablePage
             . '<h2>' . esc_html__('Who booked', 'wp-woo-bookings') . '</h2>'
             . Screen::table([__('Name', 'wp-woo-bookings'), __('Email', 'wp-woo-bookings'), __('Seats', 'wp-woo-bookings'), __('Who comes', 'wp-woo-bookings'), __('Order', 'wp-woo-bookings')], $rows, __('Nobody yet.', 'wp-woo-bookings'))
             . Requests::form($session)
+            . Instructors::form($session)
             . Retime::form($session)
             . Desk::moves($session)
             . Desk::form($session)

@@ -46,6 +46,7 @@ final class Reminders
     public static function remind(): void
     {
         Clocks::settleAll(); // first, or a reminder names the wrong time
+        Rosters::send();
         $ahead = Stored::number(apply_filters('sessions_reminder_seconds', 86400)); // 0 for no reminders
         $rows = Tables::rows('SELECT b.order_id, b.session FROM %i b JOIN %i m ON m.session = b.session WHERE b.reminded = 0 GROUP BY b.order_id, b.session HAVING MIN(m.start_at) > %d AND MIN(m.start_at) <= %d ORDER BY MIN(m.start_at) LIMIT %d', Tables::name('booking'), Tables::name('meeting'), time(), time() + $ahead, self::BATCH);
         foreach ($rows as $row) {

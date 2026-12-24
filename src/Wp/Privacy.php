@@ -38,6 +38,14 @@ final class Privacy
             }
             $data[] = ['group_id' => self::NAME, 'group_label' => __('Bookings', 'wp-woo-bookings'), 'item_id' => 'attendee-' . Stored::number($row['item'] ?? 0) . '-' . Stored::number($row['number'] ?? 0), 'data' => $fields];
         }
+        foreach (Instructors::all() as $id => $one) {
+            if (strcasecmp($one['email'], Stored::text($email)) === 0) {
+                $data[] = ['group_id' => self::NAME, 'group_label' => __('Bookings', 'wp-woo-bookings'), 'item_id' => "instructor-{$id}", 'data' => [
+                    ['name' => __('Instructor', 'wp-woo-bookings'), 'value' => $one['name']],
+                    ['name' => __('Email', 'wp-woo-bookings'), 'value' => $one['email']],
+                ]];
+            }
+        }
 
         return ['data' => $data, 'done' => true];
     }

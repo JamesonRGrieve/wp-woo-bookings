@@ -23,6 +23,8 @@ pay like for any other product. No seat is sold twice. Free, without a paid tier
   their places, their orders say the new time, and they get an email.
 - **Many sessions at once**: paste them from a spreadsheet or a CSV file, or copy what is planned in one room to another,
   with its limits and prices.
+- **Instructors**: choose who teaches each session. You see when somebody has to be in two places at once, and they get the
+  list of who comes by email, and again when it changes.
 - **An email to you** when a session has only a few seats left, and when it is full. Seats in a cart don't count.
 - **A history** of who changed what, and **a check** that every order has the seats it says.
 - **For everybody**: the list of dates works with a keyboard, a screen reader and without JavaScript.
