@@ -48,7 +48,7 @@ final class PricesPage
         /* translators: %s: name of a product */
         echo '<h1>' . esc_html(sprintf(__('Prices of %s', 'wp-woo-bookings'), $product->get_name())) . '</h1><p>'
             . esc_html__('Fill in the last row to add a kind of person, such as Child; empty a name to remove it. As soon as there is one, only those can be booked. Leave a room empty for the usual price, or type - when this kind cannot come there. A single session can have other prices on its own page.', 'wp-woo-bookings') . '</p>'
-            . Screen::form(self::ACTION, ['product' => $id], [], body: Screen::table($head, $rows, ''));
+            . Screen::form(self::ACTION, ['product' => $id], [__('Staff confirm each booking first, and the customer pays after that', 'wp-woo-bookings') => '<input type="checkbox" name="ask" value="1"' . (Requests::asks($id) ? ' checked' : '') . '>'], body: Screen::table($head, $rows, ''));
     }
 
     /**
@@ -115,6 +115,7 @@ final class PricesPage
         $about = sprintf(__('Prices of %s', 'wp-woo-bookings'), $product->get_name());
         History::watch(0, $about, static fn(): array => self::all($id), static function () use ($id, $kinds, $stay, $names, $prices, $rooms, $new): void {
             self::store($id, $kinds, $stay, $names, $prices, $rooms, $new);
+            Requests::set($id, isset($_POST['ask']));
         });
 
         return $back + ['result' => 'saved'];
@@ -123,7 +124,7 @@ final class PricesPage
     /** @return array<string, string> every price of a product, as the history names it */
     private static function all(int $product): array
     {
-        $all = [];
+        $all = [__('Staff confirm first', 'wp-woo-bookings') => Requests::asks($product) ? '✓' : ''];
         foreach (Prices::kinds($product) as $kind) {
             $all[$kind->name] = $kind->price;
         }

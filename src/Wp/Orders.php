@@ -177,7 +177,7 @@ final class Orders
     /** Whether an order in this state has its seats for good. */
     public static function books(\WC_Order $order): bool
     {
-        return !$order->has_status([...self::WITHOUT, ...self::UNPAID]);
+        return !$order->has_status([...self::WITHOUT, ...self::UNPAID]) || Requests::confirmed($order);
     }
 
     /** Seats that were refunded are for sale again, also when the rest of the order stays. */
@@ -208,7 +208,7 @@ final class Orders
     {
         $order = wc_get_order(Stored::number($id));
         // Whoever tried again has a later task.
-        if ($order instanceof \WC_Order && $order->has_status('pending') && !Ledger::waits($order->get_id())) {
+        if ($order instanceof \WC_Order && $order->has_status('pending') && !Ledger::waits($order->get_id()) && !Requests::patient($order)) {
             $order->update_status('cancelled', __('Not paid in time, so its places are for sale again.', 'wp-woo-bookings'));
         }
     }

@@ -351,6 +351,7 @@ final class TimetablePage
             . '<p>' . Screen::link(['prices' => $session->product], __('All prices of this product', 'wp-woo-bookings'), '') . '</p>'
             . '<h2>' . esc_html__('Who booked', 'wp-woo-bookings') . '</h2>'
             . Screen::table([__('Name', 'wp-woo-bookings'), __('Email', 'wp-woo-bookings'), __('Seats', 'wp-woo-bookings'), __('Who comes', 'wp-woo-bookings'), __('Order', 'wp-woo-bookings')], $rows, __('Nobody yet.', 'wp-woo-bookings'))
+            . Requests::form($session)
             . Desk::moves($session)
             . Desk::form($session)
             . '<h2>' . esc_html__('History', 'wp-woo-bookings') . '</h2>' . History::table($id)

@@ -162,7 +162,7 @@ final class Cart
         $id = self::of($line);
         $session = $id === 0 ? null : Timetable::session($id);
 
-        return [...Stored::list($data), ...($session === null ? [] : [...Words::describe($session), ...Words::whom(Prices::of($session)[self::kind($line)] ?? null)])];
+        return [...Stored::list($data), ...($session === null ? [] : [...Words::describe($session), ...Words::whom(Prices::of($session)[self::kind($line)] ?? null), ...(Requests::asks($session->product) ? [['key' => __('Confirmation', 'wp-woo-bookings'), 'value' => Requests::text()]] : [])])];
     }
 
     /** A seat costs what its kind, its room and its session say. */

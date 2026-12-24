@@ -12,6 +12,8 @@ pay like for any other product. No seat is sold twice. Free, without a paid tier
 - **Who comes**: the buyer gives the names after paying, or later through a link in the email. Nobody has to have an
   account.
 - **Customers help themselves**, if you allow it: move to another date or cancel, until as many hours before as you say.
+- **Bookings that you confirm first**, for the products you choose. The places are kept at once; the customer gets a link to
+  pay when you say yes, and pays nothing when you say no.
 - **Reminders** by email the day before, to the buyer and to everybody who comes, with a file for their calendar.
 - **Staff** book for somebody who calls or stands at the desk, and move a booking to another date.
 - **A history** of who changed what, and **a check** that every order has the seats it says.
@@ -38,7 +40,8 @@ both checkouts of WooCommerce and for a shop that runs on several servers.
 4. The dates are on the page of the product. To show them elsewhere: `[sessions]` for all, `[sessions product=12]` or
    `[sessions room=3]` for some.
 
-Click a product in *Bookings* to give it prices for each kind of person or room. The page of a session has its number of
+Click a product in *Bookings* to give it prices for each kind of person or room, or to confirm its bookings yourself. An
+order with such a product waits as a whole, also for what else is in it. The page of a session has its number of
 seats, its own prices, who booked, who comes, and forms to book for somebody and to move a booking. At the bottom of *Bookings* you say how early
 and how late customers can book, move and cancel.
 
@@ -63,6 +66,7 @@ Leave that page out of the cache to spare them that.
 
 - `sessions_cart_seconds` (900): how long seats stay in a cart.
 - `sessions_order_seconds` (3600): how long an order can take to be paid.
+- `sessions_confirmed_seconds` (172800): how long a customer can take to pay after staff confirmed.
 - `sessions_reminder_seconds` (86400): how long before a session the reminder goes out, 0 for none.
 
 ## Requirements
