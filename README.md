@@ -1,0 +1,69 @@
+# wp-woo-bookings
+
+Classes, courses, workshops and appointments for WooCommerce: customers choose a date, say how many places they want and
+pay like for any other product. No seat is sold twice. Free, without a paid tier, adverts or notices.
+
+## What it does
+
+- **Sessions**: each date is a session of its own, with its product, its room and its number of seats. Plan a single one,
+  or a whole season from weekdays and times. After that you can change or remove every session by itself.
+- **Rooms** with a number of people, an address and a time zone. Two classes in one room at the same time share its seats.
+- **Prices for each kind of person**, such as adult and child, and others for a room or a single session.
+- **Who comes**: the buyer gives the names after paying, or later through a link in the email. Nobody has to have an
+  account.
+- **Customers help themselves**, if you allow it: move to another date or cancel, until as many hours before as you say.
+- **Reminders** by email the day before, to the buyer and to everybody who comes, with a file for their calendar.
+- **Bookings by staff** for somebody who calls or stands at the desk.
+- **A history** of who changed what, and **a check** that every order has the seats it says.
+- **For everybody**: the list of dates works with a keyboard, a screen reader and without JavaScript.
+
+## No seat is sold twice
+
+Seats stay in a cart for 15 minutes. After that somebody else may take them; if nobody does, they stay with whoever had
+them. When the order is placed, they are held for another hour until it is paid, and then they are booked for good. An
+order that waits for a bank transfer has its seats too, until you cancel it.
+
+Every change locks the room in the database and counts again. So this holds for people who click at the same moment, for
+both checkouts of WooCommerce and for a shop that runs on several servers.
+
+- Orders nobody paid within the hour are cancelled, and their seats are for sale again.
+- So are the seats of orders you cancel or refund, also when you refund only some of them.
+- If a payment arrives after its seats went to somebody else, the order gets a note and you get an email.
+
+## How to use it
+
+1. Make a simple product for each class, such as "Pottery for beginners". Its price is that of one seat.
+2. Go to *Bookings → Add a room*: a name, and how many people fit in.
+3. Go to *Bookings → Plan sessions*: the product, the room, weekdays, a time and the first and last day.
+4. The dates are on the page of the product. To show them elsewhere: `[sessions]` for all, `[sessions product=12]` or
+   `[sessions room=3]` for some.
+
+Click a product in *Bookings* to give it prices for each kind of person or room. The page of a session has its number of
+seats, its own prices, who booked, who comes and a form to book for somebody. At the bottom of *Bookings* you say how early
+and how late customers can book, move and cancel.
+
+A product with sessions can't be bought without a date any more. A session that somebody booked can't be removed; move or
+cancel those orders first.
+
+If a page cache keeps the page with the dates, visitors may see seats that are gone. They hear so when they choose them.
+Leave that page out of the cache to spare them that.
+
+## What it doesn't do
+
+- Refund by itself. When a customer cancels, you get an email and decide.
+- Move a booking to a date with another price, or move only some of its seats.
+- Rentals by the day or night, Google Calendar and deposits.
+
+## For developers
+
+- `sessions_cart_seconds` (900): how long seats stay in a cart.
+- `sessions_order_seconds` (3600): how long an order can take to be paid.
+- `sessions_reminder_seconds` (86400): how long before a session the reminder goes out, 0 for none.
+
+## Requirements
+
+WordPress 7.0, WooCommerce and PHP 8.3 or newer.
+
+## Licence
+
+AGPL-3.0-or-later

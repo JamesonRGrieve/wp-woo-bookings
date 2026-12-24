@@ -304,7 +304,7 @@ final class TimetablePageTest extends ShopTestCase
         self::assertSame(2, substr_count($page, 'Session: '), 'nothing when nothing changed');
 
         $this->send('sessions_room', ['name' => 'Loft', 'size' => '4', 'zone' => 'UTC']);
-        $this->send('sessions_room', ['room' => (string) $this->room, 'name' => 'Hall', 'size' => '12', 'zone' => 'UTC']);
+        $this->send('sessions_room', ['room' => (string) $this->room, 'name' => 'Hall', 'size' => '12', 'zone' => 'UTC+0']); // the clock of the site
         $this->send('sessions_prices', ['product' => (string) $this->product, 'name' => ['new' => 'Child'], 'price' => ['new' => '8'], 'room' => [$this->room => ['0' => '9']]]);
         $this->send('sessions_rules', ['move' => '24']);
         $this->send('sessions_rules', []);
