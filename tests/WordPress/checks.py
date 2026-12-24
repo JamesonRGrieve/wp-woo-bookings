@@ -90,6 +90,21 @@ HIDE = r"""
 Sessions\Wp\Timetable::hide(%d, true);
 echo Sessions\Wp\Calendar::address(Sessions\Wp\Timetable::session(%d));
 """
+LOFT = """
+echo Sessions\\Wp\\Timetable::addRoom('Loft', 1);
+"""
+# As the form on the page of the session sends it: the same time, in another room.
+RETIME = r"""
+wp_set_current_user(get_user_by('login', 'morgan')->ID);
+$one = Sessions\Wp\Timetable::session(%d);
+$start = (new DateTimeImmutable("@{$one->start()}"))->setTimezone(wp_timezone());
+$_POST = ['_wpnonce' => wp_create_nonce('sessions_retime'), 'session' => $one->id, 'room' => %d,
+    'day' => [$start->format('Y-m-d')], 'time' => [$start->format('H:i')], 'length' => ['60']];
+do_action('admin_post_sessions_retime');
+"""
+ROOM = r"""
+echo Sessions\Wp\Timetable::session(%d)->room;
+"""
 AMOUNTS = """
 $order = wc_get_order(%d);
 $lines = array_map(static fn($line): float => (float) $line->get_total(), $order->get_items());
@@ -327,6 +342,33 @@ class Checks:
         carts = [stranger.seats(), guest.seats()]
         self.check("and books it only with that", passed=carts == [0, 1], found=carts)
 
+    def retime(self) -> None:
+        """Staff move a session to a room for one, while two people pay for it."""
+        session = int(self.wp("eval", GOAL % (self.sessions["free"][0], 11)))
+        loft = int(self.wp("eval", LOFT))
+        people = self.visitors()[:2]
+        nonces: list[str] = []
+        for who in people:
+            who.choose(session, 1)
+            nonces.append(who.nonce())
+        self.run_out()
+
+        def move() -> int:
+            self.wp("eval", RETIME % (session, loft))
+            return 0
+
+        jobs = [lambda who=who, nonce=nonce: who.pay(nonce)[0] for who, nonce in zip(people, nonces, strict=True)]
+        answers = together([*jobs, move])
+        found = [int(self.wp("eval", ROOM % session)) == loft, self.booked([session])]
+        self.check(
+            "a room that is too small is refused, or not overbooked",
+            passed=found in ([True, 1], [False, 2]),
+            found=[found, answers],
+        )
+        self.wp("eval", RETIME % (session, loft))
+        after = [int(self.wp("eval", ROOM % session)) == loft, self.booked([session])]
+        self.check("and stays like that", passed=after == found, found=after)
+
     def requests(self) -> None:
         """Three people want one of two seats that staff confirm first."""
         session = int(self.wp("eval", ASKS))
@@ -373,6 +415,7 @@ def main() -> int:
     checks.parts()
     checks.update()
     checks.private()
+    checks.retime()
     checks.requests()
     checks.log()
     print(f"{checks.failed} failed")

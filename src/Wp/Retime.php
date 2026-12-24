@@ -33,8 +33,8 @@ final class Retime
         $zone = Timetable::room($session->room)->zone ?? wp_timezone();
         $days = '';
         foreach ($session->meetings as $meeting) {
-            [$day, $time] = explode(' ', Clocks::read($meeting->start, $zone)) + ['', ''];
-            $days .= self::day($day, $time, (string) intdiv($meeting->end - $meeting->start, 60));
+            $clock = Clocks::read($meeting->start, $zone); // such as 2100-01-05 09:00
+            $days .= self::day(substr($clock, 0, 10), substr($clock, 11), (string) intdiv($meeting->end - $meeting->start, 60));
         }
 
         return '<h2>' . esc_html__('Change the time or the room', 'wp-woo-bookings') . '</h2><p>'
@@ -119,19 +119,26 @@ final class Retime
         $booked = Ledger::orders($new->id);
         foreach (Tables::rows('SELECT DISTINCT i.order_id FROM %i i JOIN %i m ON m.order_item_id = i.order_item_id WHERE m.meta_key = %s AND m.meta_value = %s', "{$prefix}woocommerce_order_items", "{$prefix}woocommerce_order_itemmeta", Orders::SESSION, (string) $new->id) as $row) {
             $order = wc_get_order(Stored::number($row['order_id'] ?? 0));
-            $name = '';
-            foreach ($order instanceof \WC_Order ? array_keys(Orders::seats($order)[$new->id] ?? []) : [] as $id) {
-                $item = $order->get_item($id);
-                if ($item instanceof \WC_Order_Item_Product) {
-                    $name = $item->get_name();
-                    Orders::put($item, $new, $old);
-                    $item->save();
-                }
+            if ($order instanceof \WC_Order) {
+                self::correct($order, $old, $new, $from, isset($booked[$order->get_id()]));
             }
-            if ($order instanceof \WC_Order && isset($booked[$order->get_id()])) {
-                /* translators: 1: name of a course, 2: a date, time and place, 3: a date, time and place */
-                $order->add_order_note(sprintf(__('%1$s has changed from %2$s to %3$s. You keep your places. If you cannot come then, please contact us.', 'wp-woo-bookings'), $name, $from, self::place($new)), 1, true); // WooCommerce mails it to the customer
+        }
+    }
+
+    private static function correct(\WC_Order $order, Session $old, Session $new, string $from, bool $booked): void
+    {
+        $name = '';
+        foreach (array_keys(Orders::seats($order)[$new->id] ?? []) as $id) {
+            $item = $order->get_item($id);
+            if ($item instanceof \WC_Order_Item_Product) {
+                $name = $item->get_name();
+                Orders::put($item, $new, $old);
+                $item->save();
             }
+        }
+        if ($booked) {
+            /* translators: 1: name of a course, 2: a date, time and place, 3: a date, time and place */
+            $order->add_order_note(sprintf(__('%1$s has changed from %2$s to %3$s. You keep your places. If you cannot come then, please contact us.', 'wp-woo-bookings'), $name, $from, self::place($new)), 1, true); // WooCommerce mails it to the customer
         }
     }
 }
