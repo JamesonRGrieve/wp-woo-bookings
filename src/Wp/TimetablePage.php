@@ -28,6 +28,7 @@ final class TimetablePage
         Screen::answer('sessions_rules', self::rules(...));
         PricesPage::register();
         Desk::register();
+        Retime::register();
     }
 
     /** @return array<string, int|string> */
@@ -192,6 +193,7 @@ final class TimetablePage
             /* translators: %d: a number of sessions */
             'planned' => ['success', sprintf(_n('%d session was added.', '%d sessions were added.', $count, 'wp-woo-bookings'), $count) . ' ' . __('What was planned at the same time already is not added twice.', 'wp-woo-bookings')],
             'full' => ['error', __('There are not enough seats left, so nothing was booked.', 'wp-woo-bookings')],
+            'crowded' => ['error', __('Not everybody who booked fits there at that time, so nothing was changed.', 'wp-woo-bookings')],
             'booked' => ['error', __('Somebody booked this session or has it in a cart, so it is still there. Cancel or change those orders first.', 'wp-woo-bookings')],
             'wrong' => ['error', __('Nothing was saved. Please check what you filled in.', 'wp-woo-bookings')],
             'refused' => ['error', __('Nothing was saved. Please open the page again and try once more.', 'wp-woo-bookings')],
@@ -358,6 +360,7 @@ final class TimetablePage
             . '<h2>' . esc_html__('Who booked', 'wp-woo-bookings') . '</h2>'
             . Screen::table([__('Name', 'wp-woo-bookings'), __('Email', 'wp-woo-bookings'), __('Seats', 'wp-woo-bookings'), __('Who comes', 'wp-woo-bookings'), __('Order', 'wp-woo-bookings')], $rows, __('Nobody yet.', 'wp-woo-bookings'))
             . Requests::form($session)
+            . Retime::form($session)
             . Desk::moves($session)
             . Desk::form($session)
             . '<h2>' . esc_html__('History', 'wp-woo-bookings') . '</h2>' . History::table($id)

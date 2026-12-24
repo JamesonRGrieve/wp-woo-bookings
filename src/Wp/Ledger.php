@@ -154,6 +154,34 @@ final class Ledger
         }) === null;
     }
 
+    /**
+     * Another time or room for a session, if everybody who booked it or has it in a cart still fits. Null when they do, else
+     * what is left there. They are reminded again.
+     *
+     * @throws \RuntimeException when it is gone
+     */
+    public static function retime(Session $new, \DateTimeZone $zone): ?Seats
+    {
+        return self::change($new->id, static function () use ($new, $zone): ?Seats {
+            Tables::rows('SELECT id FROM %i WHERE id = %d FOR UPDATE', Tables::name('room'), $new->room);
+            $others = Timetable::beside($new);
+            $taken = self::taken($new, $others, '', 0);
+            $own = $taken[$new->id] ?? 0;
+            $left = Seats::of($new, Timetable::room($new->room)->size ?? 0, $others, [$new->id => 0] + $taken);
+            if ($left->left < $own) {
+                return $left;
+            }
+            Tables::run('UPDATE %i SET room = %d WHERE id = %d', Tables::name('session'), $new->room, $new->id);
+            Tables::run('DELETE FROM %i WHERE session = %d', Tables::name('meeting'), $new->id);
+            foreach ($new->meetings as $meeting) {
+                Tables::run(Clocks::ADD, Tables::name('meeting'), $new->id, $meeting->start, $meeting->end, Clocks::read($meeting->start, $zone));
+            }
+            Tables::run('UPDATE %i SET reminded = 0 WHERE session = %d', Tables::name('booking'), $new->id);
+
+            return null;
+        });
+    }
+
     /** Whether nobody was reminded yet; true only once, also when two servers ask at the same moment. */
     public static function remindOnce(int $order, int $session): bool
     {
@@ -323,6 +351,17 @@ final class Ledger
     private static function count(Session $session, string $owner, int $order): Seats
     {
         $others = Timetable::beside($session);
+
+        return Seats::of($session, Timetable::room($session->room)->size ?? 0, $others, self::taken($session, $others, $owner, $order));
+    }
+
+    /**
+     * @param list<Session> $others
+     *
+     * @return array<int, int> by session, without what this owner holds and this order has in the first one
+     */
+    private static function taken(Session $session, array $others, string $owner, int $order): array
+    {
         $taken = [];
         foreach ([$session, ...$others] as $one) {
             $own = $one->id === $session->id;
@@ -332,6 +371,6 @@ final class Ledger
             ]);
         }
 
-        return Seats::of($session, Timetable::room($session->room)->size ?? 0, $others, $taken);
+        return $taken;
     }
 }

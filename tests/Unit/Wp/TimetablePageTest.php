@@ -24,7 +24,7 @@ use Sessions\Wp\TimetablePage;
 
 final class TimetablePageTest extends ShopTestCase
 {
-    private const ACTIONS = ['sessions_room', 'sessions_plan', 'sessions_change', 'sessions_remove', 'sessions_rules', 'sessions_prices', 'sessions_book', 'sessions_move'];
+    private const ACTIONS = ['sessions_room', 'sessions_plan', 'sessions_change', 'sessions_remove', 'sessions_rules', 'sessions_prices', 'sessions_book', 'sessions_move', 'sessions_retime'];
 
     private string $target = '';
 
@@ -160,6 +160,58 @@ final class TimetablePageTest extends ShopTestCase
         self::assertSame([20, true], [Timetable::session($this->class)?->most, Timetable::session($this->class)?->over]);
         $this->send('sessions_change', ['session' => (string) $this->class, 'most' => '']);
         self::assertSame([null, false], [Timetable::session($this->class)?->most, Timetable::session($this->class)?->over]);
+    }
+
+    public function testAnotherTimeForASessionThatIsBooked(): void
+    {
+        $session = (string) $this->class;
+        $loft = (string) Timetable::addRoom('Loft', 3);
+        $this->send('sessions_book', ['session' => $session, 'first' => 'Ann', 'last' => 'Lee', 'seats' => ['0' => '2'], 'paid' => '1']);
+        $page = self::page(['session' => $session]);
+        foreach (['name="day[]" value="2100-01-05"', 'name="time[]" value="09:00"', 'name="length[]" value="180"', "value=\"{$this->room}\" selected"] as $part) {
+            self::assertStringContainsString($part, $page);
+        }
+        $was = ['session' => $session, 'room' => (string) $this->room, 'day' => ['2100-01-05', ''], 'time' => ['09:00', ''], 'length' => ['180', '']];
+        $this->send('sessions_retime', $was);
+        self::assertStringEndsWith('result=saved', $this->target);
+        self::assertStringNotContainsString('Changed from', self::page(['session' => $session]), 'nothing was changed');
+
+        foreach ([['session' => '987654'], ['room' => '987654'], ['day' => ['', '']], ['day' => ['2100-02-30']], ['length' => ['0']], ['day' => ['2100-01-05', '2100-01-05'], 'time' => ['09:00', '10:00'], 'length' => ['180', '60']]] as $wrong) {
+            $this->send('sessions_retime', $wrong + $was);
+            self::assertStringEndsWith('result=wrong', $this->target);
+        }
+
+        $this->send('sessions_retime', ['room' => $loft, 'day' => ['2100-01-09', '2100-01-08'], 'time' => ['13:00', '10:00'], 'length' => ['60', '120']] + $was);
+        self::assertStringEndsWith('result=saved', $this->target);
+        $now = Timetable::session($this->class);
+        self::assertNotNull($now);
+        self::assertSame([(int) $loft, self::START + 3 * 86400 + 3600, 2], [$now->room, $now->start(), count($now->meetings)]);
+        self::assertSame(['2100-01-08 10:00', '2100-01-09 13:00'], array_column(Tables::rows('SELECT clock FROM %i WHERE session = %d ORDER BY start_at', Tables::name('meeting'), $this->class), 'clock'));
+        $order = wc_get_order((int) array_key_first(Ledger::orders($this->class)));
+        self::assertInstanceOf(\WC_Order::class, $order);
+        $item = array_values($order->get_items())[0] ?? null;
+        self::assertInstanceOf(\WC_Order_Item_Product::class, $item);
+        self::assertSame(['2100-01-08 10:00 – 12:00; 2100-01-09 13:00 – 14:00', 'Loft'], [$item->get_meta('Date'), $item->get_meta('Place')]);
+        $notes = array_map(static fn(\stdClass $note): string => Stored::text($note->content), wc_get_order_notes(['order_id' => $order->get_id(), 'type' => 'customer']));
+        self::assertStringContainsString('First aid has changed from 2100-01-05 09:00 – 12:00, Hall to 2100-01-08 10:00', implode("\n", $notes));
+        self::assertStringContainsString('Changed from 2100-01-05', self::page(['session' => $session]));
+    }
+
+    public function testNotEverybodyFitsThere(): void
+    {
+        $loft = Timetable::addRoom('Loft', 3);
+        $other = Timetable::addSession($this->product, $loft, [self::meeting()]);
+        Ledger::book(987653, $other, [101 => 2], '');
+        Ledger::book(987654, $this->class, [102 => 2], '');
+        $sent = ['session' => (string) $this->class, 'room' => (string) $loft, 'day' => ['2100-01-05'], 'time' => ['11:00'], 'length' => ['60']];
+        $this->send('sessions_retime', $sent);
+        self::assertStringEndsWith('result=crowded', $this->target);
+        self::assertSame($this->room, Timetable::session($this->class)?->room);
+        self::assertStringContainsString('Not everybody who booked fits', self::page(['session' => (string) $this->class, 'result' => 'crowded']));
+
+        $this->send('sessions_retime', ['time' => ['12:00']] + $sent);
+        self::assertStringEndsWith('result=saved', $this->target, 'after the other one there is room');
+        self::assertSame([987654 => 2], Ledger::orders($this->class));
     }
 
     public function testRemovingASession(): void
