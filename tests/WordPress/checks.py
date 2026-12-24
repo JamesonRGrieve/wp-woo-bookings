@@ -457,7 +457,7 @@ class Checks:
         self.check("it lets one person in", passed=[sum(here), sum(twice)] == [1, 3], found=answers)
 
     def takeover(self) -> None:
-        """The shop owner sends the file of another plugin with the form: a trial, then for good, then once more."""
+        """Send the file of another plugin as the shop owner does: a trial, then for good, then once more."""
         session = int(self.wp("eval", GOAL % (self.sessions["free"][0], 21)))
         titles = "ID,Status,Start,End,Product ID,Order ID,Order item ID,Persons total"
         text = f"{titles}\n{self.wp('eval', SOLD % session)}"
