@@ -81,7 +81,7 @@ final class Calendar
         }
         $kinds = Prices::kinds($product->get_id());
 
-        return $kinds === [] ? Stored::text($html) : self::price($product, $kinds);
+        return $kinds === [] ? Stored::text($html) : self::price($product, $kinds, '');
     }
 
     private static function own(mixed $product): bool
@@ -100,6 +100,7 @@ final class Calendar
         $end = $month->modify('+1 month');
         $all = array_values(array_filter(Timetable::between($month->getTimestamp(), $end->getTimestamp(), $product, $room), static fn(Session $session): bool => $session->start() > time() && $session->start() >= $month->getTimestamp()));
         $products = self::products($all);
+        $usual = array_map(static fn(\WC_Product $product): string => $product->get_price_html(), $products); // once, because it asks the database
         $seats = Ledger::all($all, Cart::token());
         $rooms = Timetable::rooms();
         $prices = Prices::all($all);
@@ -111,7 +112,7 @@ final class Calendar
             if ($kinds !== [] && isset($products[$session->product], $seats[$session->id])) {
                 $places = $places || isset($kinds[0]);
                 $open += $seats[$session->id]->left > 0 ? 1 : 0;
-                $lines .= self::line($session, $seats[$session->id], $products[$session->product], $rooms[$session->room] ?? null, $kinds, $product === 0);
+                $lines .= self::line($session, $seats[$session->id], $products[$session->product], $rooms[$session->room] ?? null, $kinds, $product === 0, $usual[$session->product] ?? '');
             }
         }
         $before = Timetable::next($product, $room, time(), $month->getTimestamp()) !== null;
@@ -146,7 +147,7 @@ final class Calendar
     }
 
     /** @param non-empty-array<int, Kind> $kinds */
-    private static function line(Session $session, Seats $seats, \WC_Product $product, ?Room $room, array $kinds, bool $named): string
+    private static function line(Session $session, Seats $seats, \WC_Product $product, ?Room $room, array $kinds, bool $named, string $usual): string
     {
         $left = match (true) {
             $seats->left === 0 => __('Full', 'wp-woo-bookings'),
@@ -157,7 +158,7 @@ final class Calendar
             'when' => esc_html(Words::at($session, $room)),
             'what' => $named ? esc_html($product->get_name()) : '',
             'where' => $room === null ? '' : esc_html($room->place()),
-            'price' => wp_kses_post(self::price($product, $kinds)),
+            'price' => wp_kses_post(self::price($product, $kinds, $usual)),
             'left' => esc_html($left),
         ];
         $text = '';
@@ -178,12 +179,13 @@ final class Calendar
      * WooCommerce's own words when it is the product's own price, with what it was before a sale.
      *
      * @param non-empty-array<int, Kind> $kinds
+     * @param string $usual those words
      */
-    private static function price(\WC_Product $product, array $kinds): string
+    private static function price(\WC_Product $product, array $kinds, string $usual): string
     {
         $prices = array_map(static fn(Kind $kind): float => (float) $kind->price, $kinds);
         if (isset($kinds[0]) && $kinds[0]->price === Prices::plain($product->get_price())) {
-            return $product->get_price_html();
+            return $usual;
         }
         $least = self::money($product, (string) min($prices));
 
