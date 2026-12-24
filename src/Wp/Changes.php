@@ -11,7 +11,8 @@ use Sessions\Stored;
 
 /**
  * A customer moves or cancels what they booked, on the page of the order, so without an account. Only as long before the
- * session as the shop owner allows, and not at all until they do. Money is never sent back by itself: staff decide that.
+ * session as the shop owner allows, and not at all until they do. What a move costs is paid first, see `Charge`. Money is
+ * never sent back by itself: staff decide that.
  */
 final class Changes
 {
@@ -67,29 +68,41 @@ final class Changes
         $session = self::lines($order)[$id] ?? null;
         $item = $order->get_item($id);
         $to = isset($_POST[self::TO]) ? Stored::number($_POST[self::TO]) : null; // a date that is empty must not cancel
+        $goto = '';
         $may = $session !== null && $item instanceof \WC_Order_Item_Product && Rules::may($to === null ? Rules::CANCEL : Rules::MOVE, $session);
         if (!$may) {
             wc_add_notice(__('This booking can no longer be changed here. Please contact us.', 'wp-woo-bookings'), 'error');
         } elseif ($to === null) {
+            Charge::forget($item);
             self::cancel($order, $item, $session);
         } else {
-            self::move($order, $item, $session, $to);
+            Charge::forget($item);
+            $goto = self::move($order, $item, $session, $to);
         }
         Cart::remember();
-        wp_safe_redirect($order->get_checkout_order_received_url() . '#' . self::PLACE) && exit;
+        wp_safe_redirect($goto === '' ? $order->get_checkout_order_received_url() . '#' . self::PLACE : $goto) && exit;
     }
 
-    private static function move(\WC_Order $order, \WC_Order_Item_Product $item, Session $from, int $to): void
+    /** @return string where to pay for it first, if anything is due */
+    private static function move(\WC_Order $order, \WC_Order_Item_Product $item, Session $from, int $to): string
     {
-        $session = self::others($order, $item->get_id(), $from)[$to] ?? null;
+        [$session, $due] = self::others($order, $item->get_id(), $from)[$to] ?? [null, 0.0];
+        $goto = $session !== null && $due > 0.0 ? Charge::ask($order, $item, $from, $session, $due) : '';
+        if ($goto !== '') {
+            return $goto;
+        }
         /* translators: %s: number of an order */
-        $text = $session === null ? '' : Orders::move($item, $from, $session, sprintf(__('Order %s was moved by the customer.', 'wp-woo-bookings'), $order->get_order_number()));
+        $text = $session === null || $due > 0.0 ? '' : Orders::move($item, $from, $session, sprintf(__('Order %s was moved by the customer.', 'wp-woo-bookings'), $order->get_order_number()));
         if ($text === '') {
             wc_add_notice(__('There are not enough places left on that date, so nothing was changed. Please choose another one.', 'wp-woo-bookings'), 'error');
 
-            return;
+            return '';
         }
-        self::tell($order, $text, __('A customer moved a booking', 'wp-woo-bookings'), '');
+        wc_add_notice(esc_html($text));
+        /* translators: %s: an amount of money */
+        self::tell($order, $text, __('A customer moved a booking', 'wp-woo-bookings'), $due < 0.0 ? sprintf(__('The new date costs %s less. Nothing was refunded. If a refund is due, make it in the order.', 'wp-woo-bookings'), self::money($from, -$due)) : '');
+
+        return '';
     }
 
     /** The order says so first: it is what books the seats again when its status changes. */
@@ -102,14 +115,15 @@ final class Changes
         /* translators: %s: number of an order */
         History::note($session->id, sprintf(__('Order %s was cancelled by the customer.', 'wp-woo-bookings'), $order->get_order_number()));
         /* translators: 1: name of a course, 2: a date and time */
-        self::tell($order, sprintf(__('%1$s on %2$s was cancelled.', 'wp-woo-bookings'), $item->get_name(), Words::when($session)), __('A customer cancelled a booking', 'wp-woo-bookings'), __('Nothing was refunded. If a refund is due, make it in the order.', 'wp-woo-bookings'));
+        $text = sprintf(__('%1$s on %2$s was cancelled.', 'wp-woo-bookings'), $item->get_name(), Words::when($session));
+        wc_add_notice(esc_html($text));
+        self::tell($order, $text, __('A customer cancelled a booking', 'wp-woo-bookings'), __('Nothing was refunded. If a refund is due, make it in the order.', 'wp-woo-bookings'));
     }
 
     /** WooCommerce mails a note for the customer to them. */
-    private static function tell(\WC_Order $order, string $text, string $subject, string $more): void
+    public static function tell(\WC_Order $order, string $text, string $subject, string $more): void
     {
         $order->add_order_note($text, 1);
-        wc_add_notice(esc_html($text));
         /* translators: %s: number of an order */
         $lines = [sprintf(__('Order %s', 'wp-woo-bookings'), $order->get_order_number()), $text, $more, $order->get_edit_order_url()];
         wp_mail(Stored::text(get_option('admin_email')), $subject, implode("\n\n", array_filter($lines, static fn(string $line): bool => $line !== '')));
@@ -137,7 +151,7 @@ final class Changes
     private static function form(\WC_Order $order, int $item, Session $session): string
     {
         $head = '<form method="post"><input type="hidden" name="order" value="' . $order->get_id() . '"><input type="hidden" name="key" value="' . esc_attr($order->get_order_key()) . '"><input type="hidden" name="' . self::LINE . "\" value=\"{$item}\">";
-        $dates = Rules::may(Rules::MOVE, $session) ? self::dates(self::others($order, $item, $session)) : '';
+        $dates = Rules::may(Rules::MOVE, $session) ? self::choices($session, self::others($order, $item, $session)) : '';
         $html = $dates === '' ? '' : $head . '<p><label>' . esc_html__('Another date', 'wp-woo-bookings') . ' <select name="' . self::TO . "\" required><option value=\"\"></option>{$dates}</select></label> " . self::button(__('Move', 'wp-woo-bookings')) . '</p></form>';
         // Two steps, so that nobody cancels by accident.
         $html .= Rules::may(Rules::CANCEL, $session) ? '<details><summary>' . esc_html__('Cancel this booking', 'wp-woo-bookings') . "</summary>{$head}<p>" . esc_html__('Your places go to somebody else. We will contact you about a refund if one is due.', 'wp-woo-bookings') . '</p><p>' . self::button(__('Yes, cancel it', 'wp-woo-bookings')) . '</p></form></details>' : '';
@@ -146,7 +160,33 @@ final class Changes
         return $html === '' ? '' : '<h2>' . esc_html(sprintf(__('Change your booking of %s', 'wp-woo-bookings'), Words::when($session))) . "</h2>{$html}";
     }
 
-    /** @return array<int, Session> the other dates of the same product with enough places, for the same price, by id */
+    /** @param array<int, array{Session, float}> $others */
+    private static function choices(Session $session, array $others): string
+    {
+        $notes = [];
+        foreach ($others as $id => [, $due]) {
+            /* translators: %s: an amount of money */
+            $notes[$id] = $due === 0.0 ? '' : ', ' . sprintf($due > 0.0 ? __('%s to pay', 'wp-woo-bookings') : __('%s less', 'wp-woo-bookings'), self::money($session, abs($due)));
+        }
+
+        return self::dates(array_map(static fn(array $other): Session => $other[0], $others), $notes);
+    }
+
+    /** With the tax, in words. */
+    private static function money(Session $session, float $amount): string
+    {
+        $product = wc_get_product($session->product);
+        $total = $product instanceof \WC_Product ? (float) wc_get_price_including_tax($product, ['qty' => 1, 'price' => $amount]) : $amount;
+
+        return html_entity_decode(wp_strip_all_tags(wc_price($total)), ENT_QUOTES, 'UTF-8');
+    }
+
+    /**
+     * The other dates of the same product with enough places, and what moving there costs; less than nothing when that date
+     * is cheaper. Somebody who hasn't paid yet can only move where nothing has to be paid.
+     *
+     * @return array<int, array{Session, float}> by id
+     */
     private static function others(\WC_Order $order, int $item, Session $session): array
     {
         $others = array_values(array_filter(Timetable::between(time(), time() + self::AHEAD, $session->product), static fn(Session $other): bool => $other->id !== $session->id && Rules::open($other)));
@@ -155,24 +195,34 @@ final class Changes
         $kind = Orders::kind($order, $item);
         $price = Prices::of($session)[$kind]->price ?? null;
         $prices = Prices::all($others);
+        $fee = Rules::fee($session);
+        $charge = !Requests::waits($order) && !Requests::confirmed($order);
         $dates = [];
         foreach ($others as $other) {
-            if ($price !== null && ($left[$other->id]->left ?? 0) >= $seats && ($prices[$other->id][$kind]->price ?? null) === $price) {
-                $dates[$other->id] = $other;
+            $new = $prices[$other->id][$kind]->price ?? null;
+            if ($price === null || $new === null || ($left[$other->id]->left ?? 0) < $seats || ($new !== $price && Rules::get(Rules::PRICES) !== '1')) {
+                continue;
+            }
+            $due = round(((float) $new - (float) $price) * $seats + $fee, wc_get_price_decimals());
+            if ($charge || $due === 0.0) {
+                $dates[$other->id] = [$other, $due];
             }
         }
 
         return $dates;
     }
 
-    /** @param array<int, Session> $sessions */
-    public static function dates(array $sessions): string
+    /**
+     * @param array<int, Session> $sessions
+     * @param array<int, string> $notes what to say after a date, by session
+     */
+    public static function dates(array $sessions, array $notes = []): string
     {
         $rooms = Timetable::rooms();
         $html = '';
         foreach ($sessions as $session) {
             $room = $rooms[$session->room] ?? null;
-            $html .= "<option value=\"{$session->id}\">" . esc_html(Words::at($session, $room) . ($room === null ? '' : ", {$room->name}")) . '</option>';
+            $html .= "<option value=\"{$session->id}\">" . esc_html(Words::at($session, $room) . ($room === null ? '' : ", {$room->name}") . ($notes[$session->id] ?? '')) . '</option>';
         }
 
         return $html;

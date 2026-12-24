@@ -10,6 +10,7 @@ use Sessions\Meeting;
 use Sessions\Stored;
 use Sessions\Wp\Attendees;
 use Sessions\Wp\Changes;
+use Sessions\Wp\Charge;
 use Sessions\Wp\Ledger;
 use Sessions\Wp\Prices;
 use Sessions\Wp\Rules;
@@ -26,25 +27,37 @@ final class ChangesTest extends ShopTestCase
     /** @var list<string> the subjects of what was mailed to the shop owner */
     private array $mailed = [];
 
+    /** The last text that was mailed to the shop owner. */
+    private string $last = '';
+
+    /** Where the customer was sent. */
+    private string $target = '';
+
     protected function setUp(): void
     {
         parent::setUp();
         if (!self::$there) {
             self::$there = true;
             Changes::register();
+            Charge::register();
         }
         $this->class = Timetable::addSession($this->product, $this->room, [self::soon(10)], 6);
         $this->later = Timetable::addSession($this->product, $this->room, [self::soon(20)], 6);
         Rules::set(Rules::MOVE, '48');
         Rules::set(Rules::CANCEL, '72');
         add_filter('pre_wp_mail', $this->note(...), 5, 2);
+        add_filter('wp_redirect', $this->follow(...), 5);
     }
 
     protected function tearDown(): void
     {
         remove_all_filters('pre_wp_mail', 5);
+        remove_all_filters('wp_redirect', 5);
         Rules::set(Rules::MOVE, '');
         Rules::set(Rules::CANCEL, '');
+        Rules::set(Rules::PRICES, '');
+        Rules::set(Rules::FEE, '');
+        Rules::set(Rules::FEE_HOURS, '');
     }
 
     public function testNotUnlessTheShopOwnerAllowsIt(): void
@@ -111,6 +124,125 @@ final class ChangesTest extends ShopTestCase
         Prices::set($this->product, 0, $this->later, $child, '');
         self::send($order, $item, $this->later);
         self::assertSame([$order->get_id() => 2], Ledger::orders($this->later));
+    }
+
+    public function testADateThatCostsLess(): void
+    {
+        Rules::set(Rules::PRICES, '1');
+        Prices::set($this->product, 0, $this->later, 0, '7.50');
+        [$order, $item] = $this->order(2);
+        self::assertStringContainsString('Hall, $5.00 less</option>', self::page($order));
+        self::send($order, $item, $this->later);
+        self::assertSame([$order->get_id() => 2], Ledger::orders($this->later));
+        self::assertStringContainsString('was moved from', self::page($order));
+        self::assertStringContainsString('costs $5.00 less. Nothing was refunded', $this->last);
+    }
+
+    public function testADateThatCostsMoreIsPaidFirst(): void
+    {
+        Rules::set(Rules::PRICES, '1');
+        Rules::set(Rules::FEE, '4');
+        Prices::set($this->product, 0, $this->later, 0, '12.50');
+        [$order, $item] = $this->order(2);
+        self::assertStringContainsString('Hall, $9.00 to pay</option>', self::page($order));
+        self::send($order, $item, $this->later);
+        $extra = $this->extra($order, $item);
+        self::assertStringContainsString($extra->get_order_key(), $this->target);
+        self::assertSame([9.0, 'pending', 'ann@example.org'], [(float) $extra->get_total(), $extra->get_status(), $extra->get_billing_email()]);
+        self::assertSame([[$order->get_id() => 2], [], 4], [Ledger::orders($this->class), Ledger::orders($this->later), self::left($this->later)], 'held, but not moved');
+        self::assertSame([], $this->mailed);
+
+        do_action('woocommerce_before_pay_action', $extra);
+        self::assertSame(['', 4], [self::said(), self::left($this->later)]);
+        $extra->payment_complete();
+        self::assertSame('completed', $extra->get_status());
+        self::assertSame([[], [$order->get_id() => 2], 4], [Ledger::orders($this->class), Ledger::orders($this->later), self::left($this->later)]);
+        self::assertSame(['A customer moved a booking'], $this->mailed);
+        self::assertSame(20.0, (float) self::again($order)->get_total());
+
+        $extra->update_status('processing');
+        self::assertCount(1, $this->mailed, 'only once');
+    }
+
+    public function testAFeeOnlyShortlyBefore(): void
+    {
+        Rules::set(Rules::FEE, '4');
+        Rules::set(Rules::FEE_HOURS, '239');
+        [$order] = $this->order(1);
+        self::assertStringNotContainsString('to pay', self::page($order));
+        Rules::set(Rules::FEE_HOURS, '241');
+        self::assertStringContainsString('$4.00 to pay', self::page($order));
+        $order->update_meta_data('_sessions_waits', 'yes');
+        $order->set_status('on-hold');
+        $order->save();
+        self::assertStringNotContainsString('Another date', self::page($order), 'nobody pays a fee for what staff have not confirmed');
+    }
+
+    public function testAMoveThatIsNeverPaid(): void
+    {
+        Rules::set(Rules::FEE, '4');
+        [$order, $item] = $this->order(2);
+        self::send($order, $item, $this->later);
+        $first = $this->extra($order, $item);
+        self::send($order, $item, $this->later);
+        $second = $this->extra($order, $item);
+        self::assertNotSame($first->get_id(), $second->get_id());
+        self::assertSame(['cancelled', 4], [self::again($first)->get_status(), self::left($this->later)], 'who chooses again holds the places once');
+
+        self::wait();
+        do_action('sessions_order_late', $second->get_id());
+        self::assertSame(['cancelled', 6], [self::again($second)->get_status(), self::left($this->later)]);
+        self::assertSame([$order->get_id() => 2], Ledger::orders($this->class));
+    }
+
+    public function testPaidTooLate(): void
+    {
+        Rules::set(Rules::FEE, '4');
+        [$order, $item] = $this->order(2);
+        self::send($order, $item, $this->later);
+        $extra = $this->extra($order, $item);
+        self::wait();
+        Ledger::hold('bob', $this->later, 5, 900);
+        do_action('woocommerce_before_pay_action', $extra);
+        self::assertStringContainsString('your booking stays as it is', self::said());
+
+        $extra->payment_complete();
+        self::assertSame([$order->get_id() => 2], Ledger::orders($this->class));
+        self::assertStringContainsString('could not be moved', $this->last);
+    }
+
+    public function testTheLastPlaceWentInTheSameMoment(): void
+    {
+        Rules::set(Rules::FEE, '4');
+        [$order, $item] = $this->order(2);
+        $gone = static function (mixed $query): string {
+            $query = Stored::text($query);
+
+            return str_starts_with($query, 'REPLACE') && str_contains($query, 'until') ? 'broken' : $query;
+        };
+        Tables::database()->suppress_errors();
+        add_filter('query', $gone);
+        self::send($order, $item, $this->later);
+        remove_filter('query', $gone);
+        Tables::database()->suppress_errors(false);
+        self::assertStringContainsString('nothing was changed', self::said());
+        self::assertSame([$order->get_id() => 2], Ledger::orders($this->class));
+    }
+
+    public function testABookingCancelledBeforeItsMoveIsPaid(): void
+    {
+        Rules::set(Rules::FEE, '4');
+        [$order, $item] = $this->order(1);
+        self::send($order, $item, $this->later);
+        $extra = $this->extra($order, $item);
+        self::send($order, $item);
+        $extra = self::again($extra);
+        self::assertSame(['cancelled', 6, 6], [$extra->get_status(), self::left($this->class), self::left($this->later)]);
+        do_action('woocommerce_before_pay_action', $extra);
+        self::assertStringContainsString('can no longer be moved', self::said());
+        $extra->payment_complete();
+        self::assertStringContainsString('could not be moved', $this->last);
+        self::assertSame(6, self::left($this->later));
     }
 
     public function testADateThatIsRemovedInTheSameMoment(): void
@@ -196,11 +328,28 @@ final class ChangesTest extends ShopTestCase
     private function note(mixed $sent, mixed $mail): mixed
     {
         $mail = Stored::list($mail);
-        if (Stored::text($mail['to'] ?? '') === Stored::text(get_option('admin_email')) && str_starts_with(Stored::text($mail['subject'] ?? ''), 'A customer')) {
+        if (Stored::text($mail['to'] ?? '') === Stored::text(get_option('admin_email')) && preg_match('/^A (customer|booking)/', Stored::text($mail['subject'] ?? '')) === 1) {
+            $this->last = Stored::text($mail['message'] ?? '');
             $this->mailed[] = Stored::text($mail['subject'] ?? '');
         }
 
         return $sent;
+    }
+
+    private function follow(mixed $target): string
+    {
+        return $this->target = Stored::text($target);
+    }
+
+    /** The order that has to be paid before a line moves. */
+    private function extra(\WC_Order $order, int $item): \WC_Order
+    {
+        $line = self::again($order)->get_item($item);
+        self::assertInstanceOf(\WC_Order_Item_Product::class, $line);
+        $extra = wc_get_order(Stored::number($line->get_meta(Charge::OPEN)));
+        self::assertInstanceOf(\WC_Order::class, $extra);
+
+        return $extra;
     }
 
     /** @return array{\WC_Order, int} the order and its only line */

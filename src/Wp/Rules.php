@@ -22,13 +22,23 @@ final class Rules
     public const MOVE = 'sessions_move_hours';
     public const CANCEL = 'sessions_cancel_hours';
 
-    /** @param self::AHEAD|self::CANCEL|self::CLOSE|self::MOVE $rule */
+    /** Whether a customer may also move to a date with another price. */
+    public const PRICES = 'sessions_move_prices';
+
+    /** What a customer pays for moving a booking, and from how many hours before the session on. Without hours always. */
+    public const FEE = 'sessions_move_fee';
+    public const FEE_HOURS = 'sessions_move_fee_hours';
+
+    /** @param self::AHEAD|self::CANCEL|self::CLOSE|self::FEE|self::FEE_HOURS|self::MOVE|self::PRICES $rule */
     public static function set(string $rule, string $number): void
     {
-        update_option($rule, $number === '' ? '' : (string) max(0, Stored::number($number)));
+        $given = $rule === self::FEE
+            ? str_replace(Prices::NOT, '', Prices::amount($number) ?? '')
+            : ($number === '' ? '' : (string) max(0, Stored::number($number)));
+        update_option($rule, $given);
     }
 
-    /** @param self::AHEAD|self::CANCEL|self::CLOSE|self::MOVE $rule */
+    /** @param self::AHEAD|self::CANCEL|self::CLOSE|self::FEE|self::FEE_HOURS|self::MOVE|self::PRICES $rule */
     public static function get(string $rule): string
     {
         return Stored::text(get_option($rule, ''));
@@ -51,6 +61,14 @@ final class Rules
     public static function open(Session $session): bool
     {
         return $session->start() > self::from() && (self::until() === 0 || $session->start() < self::until());
+    }
+
+    /** What moving a booking of this session costs now, besides a difference in price. */
+    public static function fee(Session $session): float
+    {
+        $hours = self::get(self::FEE_HOURS);
+
+        return $hours === '' || $session->start() - 3600 * Stored::number($hours) <= time() ? (float) self::get(self::FEE) : 0.0;
     }
 
     /** @param self::CANCEL|self::MOVE $rule */

@@ -133,7 +133,7 @@ final class TimetablePage
     /** @return array<string, int|string> */
     private static function rules(): array
     {
-        $rules = ['close' => Rules::CLOSE, 'ahead' => Rules::AHEAD, 'move' => Rules::MOVE, 'cancel' => Rules::CANCEL];
+        $rules = ['close' => Rules::CLOSE, 'ahead' => Rules::AHEAD, 'move' => Rules::MOVE, 'cancel' => Rules::CANCEL, 'prices' => Rules::PRICES, 'fee' => Rules::FEE, 'fee_hours' => Rules::FEE_HOURS];
         History::watch(0, __('Rules', 'wp-woo-bookings'), static fn(): array => array_map(Rules::get(...), $rules), static function () use ($rules): void {
             foreach ($rules as $field => $rule) {
                 Rules::set($rule, Screen::sent($field));
@@ -247,6 +247,9 @@ final class TimetablePage
                 __('Book until so many hours before (empty until it begins)', 'wp-woo-bookings') => Screen::input('close', Rules::get(Rules::CLOSE), 'min="0" class="small-text"', 'number'),
                 __('Book from so many days before (empty for always)', 'wp-woo-bookings') => Screen::input('ahead', Rules::get(Rules::AHEAD), 'min="0" class="small-text"', 'number'),
                 __('Move until so many hours before (empty for never)', 'wp-woo-bookings') => Screen::input('move', Rules::get(Rules::MOVE), 'min="0" class="small-text"', 'number'),
+                __('Move to a date with another price', 'wp-woo-bookings') => '<label><input type="checkbox" name="prices" value="1"' . checked(Rules::get(Rules::PRICES), '1', false) . '> ' . esc_html__('The customer pays a higher price first. A lower one moves at once, and you decide about a refund.', 'wp-woo-bookings') . '</label>',
+                __('Fee for moving a booking (empty for none)', 'wp-woo-bookings') => Screen::input('fee', wc_format_localized_price(Rules::get(Rules::FEE)), 'size="8" inputmode="decimal"'),
+                __('The fee is due from so many hours before (empty for always)', 'wp-woo-bookings') => Screen::input('fee_hours', Rules::get(Rules::FEE_HOURS), 'min="0" class="small-text"', 'number'),
                 __('Cancel until so many hours before (empty for never)', 'wp-woo-bookings') => Screen::input('cancel', Rules::get(Rules::CANCEL), 'min="0" class="small-text"', 'number'),
             ]);
     }

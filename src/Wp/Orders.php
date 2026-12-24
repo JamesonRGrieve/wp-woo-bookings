@@ -102,12 +102,13 @@ final class Orders
      * Moves a line with all its seats. What it costs stays as it is.
      *
      * @param string $history who did it, for the history of both sessions
+     * @param string $owner who holds places there for it, if anybody
      *
      * @return string what happened, or nothing when there are not enough seats
      */
-    public static function move(\WC_Order_Item_Product $item, Session $from, Session $to, string $history): string
+    public static function move(\WC_Order_Item_Product $item, Session $from, Session $to, string $history, string $owner = ''): string
     {
-        if (!self::try(static fn(): bool => Ledger::move($item->get_id(), $to->id) === null)) {
+        if (!self::try(static fn(): bool => Ledger::move($item->get_id(), $to->id, $owner) === null)) {
             return '';
         }
         self::put($item, $to, $from);
@@ -133,7 +134,7 @@ final class Orders
      */
     public static function hide(mixed $keys): array
     {
-        return [...Stored::list($keys), self::SESSION, self::KIND];
+        return [...Stored::list($keys), self::SESSION, self::KIND, Charge::OPEN];
     }
 
     /**
@@ -262,7 +263,7 @@ final class Orders
      *
      * @param \Closure(): bool $change
      */
-    private static function try(\Closure $change): bool
+    public static function try(\Closure $change): bool
     {
         try {
             return $change();

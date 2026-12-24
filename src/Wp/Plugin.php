@@ -16,6 +16,7 @@ final class Plugin
         add_action('woocommerce_loaded', Orders::register(...));
         add_action('woocommerce_loaded', Attendees::register(...));
         add_action('woocommerce_loaded', Changes::register(...));
+        add_action('woocommerce_loaded', Charge::register(...));
         add_action('woocommerce_loaded', Calendar::register(...));
         add_action('woocommerce_loaded', Privacy::register(...));
         add_action('woocommerce_loaded', Requests::register(...));
