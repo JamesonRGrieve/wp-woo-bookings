@@ -166,7 +166,7 @@ final class Ledger
             if ($rows !== []) {
                 return self::count($session, '', 0);
             }
-            foreach (['hold', 'meeting', 'price', 'teaches', 'waiting'] as $table) {
+            foreach (['hold', 'meeting', 'price', 'teaches', 'waiting', 'arrival'] as $table) {
                 Tables::run('DELETE FROM %i WHERE session = %d', Tables::name($table), $session->id);
             }
             Tables::run('DELETE FROM %i WHERE id = %d', Tables::name('session'), $session->id);

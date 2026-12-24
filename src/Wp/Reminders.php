@@ -106,12 +106,16 @@ final class Reminders
         $subject = sprintf(__('Reminder: %s', 'wp-woo-bookings'), $title);
         $room = Timetable::room($session->room);
         $failed = [];
+        $all = Tickets::address($order);
         foreach ($people as $email => $name) {
+            // Whoever comes may not open the order, so they only get a ticket of their own.
+            $tickets = $all !== '' && (string) $email === strtolower($order->get_billing_email()) ? [$all] : Tickets::theirs($order, $session->id, (string) $email);
             /* translators: %s: name of a person */
             $text = '<p>' . esc_html($name === '' ? __('Hello,', 'wp-woo-bookings') : sprintf(__('Hello %s,', 'wp-woo-bookings'), $name)) . '</p><p>' . esc_html__('This is what is coming up:', 'wp-woo-bookings') . '</p><ul>'
                 . '<li><strong>' . esc_html($title) . '</strong></li><li>' . esc_html(Words::at($session, $room)) . '</li>'
                 . ($room === null ? '' : '<li>' . esc_html($room->place()) . '</li>')
-                . '</ul><p><a href="' . esc_url(self::address($session->id)) . '">' . esc_html__('Add it to your calendar', 'wp-woo-bookings') . '</a></p>';
+                . '</ul><p><a href="' . esc_url(self::address($session->id)) . '">' . esc_html__('Add it to your calendar', 'wp-woo-bookings') . '</a></p>'
+                . implode('', array_map(static fn(string $address): string => '<p><a href="' . esc_url($address) . '">' . esc_html__('Your ticket', 'wp-woo-bookings') . '</a></p>', $tickets));
             $mailer = WC()->mailer();
             if (!$mailer->send((string) $email, $subject, $mailer->wrap_message($subject, $text))) {
                 $failed[] = (string) $email;

@@ -11,7 +11,7 @@ use Sessions\Stored;
 /** The plugin's own tables. Times are seconds since 1970; `clock` is what the clock of the room says when a meeting starts. */
 final class Tables
 {
-    private const VERSION = '8';
+    private const VERSION = '9';
     private const OPTION = 'sessions_tables_version';
 
     /** Also runs after an update, when nothing activates the plugin again. */
@@ -83,6 +83,11 @@ final class Tables
                 until bigint(20) unsigned NOT NULL DEFAULT 0,
                 PRIMARY KEY  (id),
                 UNIQUE KEY who (session, email)',
+            'arrival' => 'session bigint(20) unsigned NOT NULL,
+                item bigint(20) unsigned NOT NULL,
+                number int(10) unsigned NOT NULL,
+                at bigint(20) unsigned NOT NULL,
+                PRIMARY KEY  (session, item, number)',
             'kind' => 'id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
                 product bigint(20) unsigned NOT NULL,
                 name varchar(200) NOT NULL,

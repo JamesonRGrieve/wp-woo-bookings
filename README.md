@@ -23,6 +23,8 @@ pay like for any other product. No seat is sold twice. Free, without a paid tier
   their places, their orders say the new time, and they get an email.
 - **Many sessions at once**: paste them from a spreadsheet or a CSV file, or copy what is planned in one room to another,
   with its limits and prices.
+- **Tickets** with a code for each place, if you want them. Any phone that is signed in to your site scans them with its
+  camera, and a ticket works once. You can also check people in from a list.
 - **A waiting list** for full sessions: places that come free are kept for the next in line for as many hours as you choose,
   and they get an email with a link to book them.
 - **Instructors**: choose who teaches each session. You see when somebody has to be in two places at once, and they get the

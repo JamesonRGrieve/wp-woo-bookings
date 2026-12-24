@@ -120,6 +120,16 @@ wp_set_current_user(get_user_by('login', 'morgan')->ID);
 $_POST = ['_wpnonce' => wp_create_nonce('sessions_answer'), 'session' => %d, 'order' => %d, 'answer' => 'yes'];
 do_action('admin_post_sessions_answer');
 """
+TICKETS = """
+echo Sessions\\Wp\\Tickets::address(wc_get_order(%d));
+"""
+# As the button does that staff see after a scan. Says where it leads.
+ARRIVE = """
+wp_set_current_user(get_user_by('login', 'morgan')->ID);
+add_filter('wp_redirect', static function ($to) { echo $to; exit; }, 1);
+$_POST = ['_wpnonce' => wp_create_nonce('sessions_arrive'), 'back' => 'ticket', 'here' => '%s'];
+do_action('admin_post_sessions_arrive');
+"""
 
 
 class Visitor:
@@ -322,7 +332,11 @@ class Checks:
     def update(self) -> None:
         """Go back to the tables of the version before private sessions, and let the plugin update them."""
         self.wp("db", "query", "ALTER TABLE wp_sessions_session DROP COLUMN secret, DROP COLUMN told")
-        self.wp("db", "query", "DROP TABLE wp_sessions_instructor, wp_sessions_teaches, wp_sessions_waiting")
+        self.wp(
+            "db",
+            "query",
+            "DROP TABLE wp_sessions_instructor, wp_sessions_teaches, wp_sessions_waiting, wp_sessions_arrival",
+        )
         self.wp("option", "update", "sessions_tables_version", "4")
         self.visitors()[0].ask("/")
         columns = self.wp(
@@ -405,6 +419,27 @@ class Checks:
         )
         self.wp("option", "update", "sessions_wait_hours", "")
 
+    def tickets(self) -> None:
+        """One ticket is scanned at four doors at once."""
+        self.wp("option", "update", "sessions_tickets", "1")
+        session = int(self.wp("eval", GOAL % (self.sessions["free"][0], 14)))
+        buyer, stranger = self.visitors()[:2]
+        order = buyer.order(session, 2)
+        link = urllib.parse.urlsplit(self.wp("eval", TICKETS % int(order["order"])).strip())
+        status, page, _ = stranger.ask(f"{link.path}?{link.query}")
+        codes = re.findall(r"<figcaption>([^<]+)<", page)
+        self.check(
+            "two places have a ticket each", passed=[status, len(set(codes))] == [200, 2], found=[status, page[-600:]]
+        )
+        status, page, _ = stranger.ask(f"/?sessions_ticket={codes[0]}")
+        self.check("a scanned one shows only itself", passed=page.count("<svg") == 1, found=[status, page[-600:]])
+        status = stranger.ask(f"/?sessions_ticket={codes[0]}x")[0]
+        self.check("a made up one is not valid", passed=status == 404, found=status)
+        answers = together([lambda: self.wp("eval", ARRIVE % codes[0])] * 4)
+        here = [answer.count("result=here") for answer in answers]
+        twice = [answer.count("result=twice") for answer in answers]
+        self.check("it lets one person in", passed=[sum(here), sum(twice)] == [1, 3], found=answers)
+
     def requests(self) -> None:
         """Three people want one of two seats that staff confirm first."""
         session = int(self.wp("eval", ASKS))
@@ -453,6 +488,7 @@ def main() -> int:
     checks.private()
     checks.retime()
     checks.waiting()
+    checks.tickets()
     checks.requests()
     checks.log()
     print(f"{checks.failed} failed")
