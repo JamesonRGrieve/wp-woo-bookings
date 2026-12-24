@@ -2,13 +2,17 @@
 # Copyright (C) 2026 Jameson Grieve
 """Many visitors who want the last seats at the same moment, on a real WordPress, WooCommerce and MariaDB.
 
-python3 checks.py <site url> <admin user>, with WP set to the wp command.
+python3 checks.py <site url> <port of the second server> <port of its cache>, with WP set to the wp command.
+
+The second server has the same address for its visitors, as behind a load balancer that keeps everybody where they are.
 """
 
+import http.client
 import json
 import os
 import re
 import shlex
+import socket
 import subprocess
 import sys
 import urllib.error
@@ -148,13 +152,32 @@ do_action('admin_post_sessions_arrive');
 """
 
 
+class Door(urllib.request.HTTPHandler):
+    """The way to one of the servers, whatever the address says."""
+
+    def __init__(self, port: int) -> None:
+        """Remember which one."""
+        super().__init__()
+        self.port = port
+
+    def http_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        """Connect to that server; it still hears the address of the site."""
+        port = self.port
+
+        class Connection(http.client.HTTPConnection):
+            def connect(self) -> None:
+                self.sock = socket.create_connection(("127.0.0.1", port), 120)
+
+        return self.do_open(Connection, req)
+
+
 class Visitor:
     """One person's browser, with its own cookies and so its own cart."""
 
-    def __init__(self, site: str) -> None:
+    def __init__(self, site: str, port: int) -> None:
         """Start with an empty cart."""
         self.site = site
-        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+        self.opener = urllib.request.build_opener(Door(port), urllib.request.HTTPCookieProcessor())
 
     def ask(self, path: str, data: bytes | None = None, headers: dict[str, str] | None = None) -> tuple[int, str, str]:
         """GET an address or POST to it: the status, the page, and the token WooCommerce wants with the next POST."""
@@ -220,11 +243,14 @@ def together[T](jobs: list[Callable[[], T]]) -> list[T]:
 class Checks:
     """The site and what went wrong so far."""
 
-    def __init__(self, site: str) -> None:
+    def __init__(self, site: str, second: int, cache: str) -> None:
         """Make the shop."""
         self.failed = 0
         self.site = site
+        self.doors = [urllib.parse.urlsplit(site).port or 80, second]
+        self.cache = cache
         self.sessions: dict[str, list[int]] = json.loads(self.wp("eval", SETUP))
+        self.forget()
 
     def wp(self, *args: str) -> str:
         """Run a wp command."""
@@ -233,14 +259,31 @@ class Checks:
             sys.exit(f"wp {args[0]}: {done.stderr}")
         return done.stdout.strip()
 
+    def forget(self) -> None:
+        """Empty the cache of the second server, as WordPress needs it after new settings."""
+        done = subprocess.run(
+            [*shlex.split(os.environ["WP"]), "cache", "flush"],
+            env=os.environ | {"CACHE_PORT": self.cache},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if done.returncode:
+            sys.exit(f"wp cache flush: {done.stderr}")
+
+    def setting(self, name: str, value: str) -> None:
+        """Change a setting, and let both servers know."""
+        self.wp("option", "update", name, value)
+        self.forget()
+
     def check(self, what: str, *, passed: bool, found: object = "") -> None:
         """Report one check."""
         self.failed += not passed
         print(f"ok    {what}" if passed else f"FAIL  {what}\n      found: {str(found)[:600]}")
 
     def visitors(self) -> list[Visitor]:
-        """Let new people in."""
-        return [Visitor(self.site) for _ in range(VISITORS)]
+        """Let new people in, every other one on the second server."""
+        return [Visitor(self.site, self.doors[number % 2]) for number in range(VISITORS)]
 
     def booked(self, sessions: list[int]) -> int:
         """Count the seats that were sold."""
@@ -290,6 +333,24 @@ class Checks:
         self.check("the page shows what is full", passed=[shown.get(one) for one in full] == [False] * 4, found=lines)
         self.check("and what is free", passed=shown.get(self.sessions["free"][0]) is True, found=lines)
 
+    def servers(self) -> None:
+        """See at once on one server what happens on the other, also after reading the page before."""
+        session = int(self.wp("eval", GOAL % (self.sessions["free"][0], 1)))
+        buyer, reader = self.visitors()[:2]
+
+        def free() -> bool:
+            line = re.search(rf'value="{session}"([^>]*)>', reader.ask("/?pagename=dates")[1])
+            return line is not None and "disabled" not in line[1]
+
+        before = free()
+        order = int(buyer.order(session, 2)["order"])
+        sold = free()
+        self.wp("eval", f"wc_get_order({order})->update_status('cancelled');")
+        found = [before, sold, free()]
+        self.check(
+            "the other server sees what is sold and given back", passed=found == [True, False, True], found=found
+        )
+
     def moves(self) -> None:
         """Five people have booked and all want to move to a session with two seats."""
         old = self.sessions["free"][0]
@@ -307,7 +368,7 @@ class Checks:
 
     def fees(self) -> None:
         """Three people want to move to a session with two seats, and moving costs something."""
-        self.wp("option", "update", "sessions_move_fee", "15")
+        self.setting("sessions_move_fee", "15")
         self.run_out()
         old = self.sessions["cart"][0]
         new = int(self.wp("eval", GOAL % (old, 7)))
@@ -330,7 +391,7 @@ class Checks:
         self.check("whoever paid has moved, the third stays", passed=found == [2, 1], found=[found, ends[0][-600:]])
         apart = self.wp("eval", "echo wp_json_encode(Sessions\\Wp\\Check::differences());")
         self.check("and every order still has the seats it says", passed=apart == "[]", found=apart)
-        self.wp("option", "update", "sessions_move_fee", "")
+        self.setting("sessions_move_fee", "")
 
     def parts(self) -> None:
         """Somebody with two seats moves one of them, and presses the button twice."""
@@ -413,7 +474,7 @@ class Checks:
 
     def waiting(self) -> None:
         """Two wait for a full session. Its seats come free, and ten others want them too."""
-        self.wp("option", "update", "sessions_wait_hours", "2")
+        self.setting("sessions_wait_hours", "2")
         session = int(self.wp("eval", GOAL % (self.sessions["free"][0], 12)))
         holder, scanner, *people = self.visitors()
         holder.choose(session, 2)
@@ -433,11 +494,11 @@ class Checks:
         self.check(
             "they book them, also when a mail program looked first", passed=self.booked([session]) == 2, found=orders
         )
-        self.wp("option", "update", "sessions_wait_hours", "")
+        self.setting("sessions_wait_hours", "")
 
     def tickets(self) -> None:
         """One ticket is scanned at four doors at once."""
-        self.wp("option", "update", "sessions_tickets", "1")
+        self.setting("sessions_tickets", "1")
         session = int(self.wp("eval", GOAL % (self.sessions["free"][0], 14)))
         buyer, stranger = self.visitors()[:2]
         order = buyer.order(session, 2)
@@ -522,12 +583,13 @@ class Checks:
 
 def main() -> int:
     """Run every check; 1 when one failed."""
-    checks = Checks(sys.argv[1])
+    checks = Checks(sys.argv[1], int(sys.argv[2]), sys.argv[3])
     checks.carts()
     checks.orders("one", 1)
     checks.orders("two", 1)
     checks.orders("three", 2)
     checks.page()
+    checks.servers()
     checks.moves()
     checks.fees()
     checks.parts()
