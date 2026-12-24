@@ -13,6 +13,9 @@ use Sessions\Stored;
 /** The rooms, and the sessions planned in them. */
 final class Timetable
 {
+    /** On a product that is only sold with a session. */
+    private const BOOKABLE = '_sessions_bookable';
+
     public static function addRoom(string $name, int $size, string $address = ''): int
     {
         Tables::database()->insert(Tables::name('room'), ['name' => $name, 'size' => $size, 'address' => $address]);
@@ -30,7 +33,21 @@ final class Timetable
             $wpdb->insert(Tables::name('meeting'), ['session' => $id, 'start_at' => $meeting->start, 'end_at' => $meeting->end]);
         }
 
+        update_post_meta($product, self::BOOKABLE, 'yes');
+
         return $id;
+    }
+
+    /** Whether a product is only sold with a session, also when none is planned. */
+    public static function sells(int $product): bool
+    {
+        return get_post_meta($product, self::BOOKABLE, true) === 'yes';
+    }
+
+    /** @phpstan-impure */
+    public static function roomName(int $id): string
+    {
+        return Stored::text(Tables::rows('SELECT name FROM %i WHERE id = %d', Tables::name('room'), $id)[0]['name'] ?? '');
     }
 
     /**
@@ -54,10 +71,7 @@ final class Timetable
      */
     public static function beside(Session $session): array
     {
-        $starts = array_map(static fn(Meeting $meeting): int => $meeting->start, $session->meetings);
-        $ends = array_map(static fn(Meeting $meeting): int => $meeting->end, $session->meetings);
-
-        return self::read(Tables::rows('SELECT s.*, m.start_at, m.end_at FROM %i s JOIN %i m ON m.session = s.id WHERE s.room = %d AND s.id <> %d AND m.start_at < %d AND m.end_at > %d ORDER BY s.id, m.start_at', Tables::name('session'), Tables::name('meeting'), $session->room, $session->id, max($ends), min($starts)));
+        return self::read(Tables::rows('SELECT s.*, m.start_at, m.end_at FROM %i s JOIN %i m ON m.session = s.id WHERE s.room = %d AND s.id <> %d AND m.start_at < %d AND m.end_at > %d ORDER BY s.id, m.start_at', Tables::name('session'), Tables::name('meeting'), $session->room, $session->id, $session->end(), $session->start()));
     }
 
     /**
@@ -72,7 +86,7 @@ final class Timetable
             $id = Stored::number($row['id'] ?? 0);
             $meetings = $sessions[$id]->meetings ?? [];
             $meetings[] = new Meeting(Stored::number($row['start_at'] ?? 0), Stored::number($row['end_at'] ?? 0));
-            $sessions[$id] = new Session($id, Stored::number($row['room'] ?? 0), isset($row['most']) ? Stored::number($row['most']) : null, Stored::number($row['over_room'] ?? 0) === 1, $meetings);
+            $sessions[$id] = new Session($id, Stored::number($row['product'] ?? 0), Stored::number($row['room'] ?? 0), isset($row['most']) ? Stored::number($row['most']) : null, Stored::number($row['over_room'] ?? 0) === 1, $meetings);
         }
 
         return array_values($sessions);

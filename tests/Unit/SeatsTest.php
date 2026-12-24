@@ -40,7 +40,7 @@ final class SeatsTest extends TestCase
         yield 'one that ends when this one starts' => [self::session(1), [self::session(2, at: [[8, 9]])], [2 => 18], 18, Limit::Room];
         yield 'a course that does not meet that day' => [self::session(1, at: [[30, 33]]), [self::session(2, at: [[9, 12], [57, 60]])], [2 => 18], 18, Limit::Room];
         yield 'one meeting of a course is enough' => [self::session(1, at: [[9, 12], [33, 36]]), [self::session(2, at: [[35, 37]])], [2 => 15], 3, Limit::Room, [2]];
-        yield 'another room' => [self::session(1), [new Session(2, 8, null, false, [new Meeting(9, 12)])], [2 => 18], 18, Limit::Room];
+        yield 'another room' => [self::session(1), [new Session(2, 5, 8, null, false, [new Meeting(9, 12)])], [2 => 18], 18, Limit::Room];
         yield 'itself among the others' => [self::session(1), [self::session(1)], [1 => 4], 14, Limit::Room];
         yield 'more people than seats' => [self::session(1, 3), [], [1 => 5], 0, Limit::Session];
         yield 'allowed over the room' => [self::session(1, 25, true), [self::session(2)], [1 => 18, 2 => 18], 7, Limit::Session];
@@ -57,6 +57,6 @@ final class SeatsTest extends TestCase
     /** @param non-empty-list<array{int, int}> $at */
     private static function session(int $id, ?int $most = null, bool $over = false, array $at = [[9, 12]]): Session
     {
-        return new Session($id, 7, $most, $over, array_map(static fn(array $time): Meeting => new Meeting(...$time), $at));
+        return new Session($id, 5, 7, $most, $over, array_map(static fn(array $time): Meeting => new Meeting(...$time), $at));
     }
 }

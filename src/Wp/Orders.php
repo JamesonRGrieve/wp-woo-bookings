@@ -1,0 +1,223 @@
+<?php
+
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+declare(strict_types=1);
+
+namespace Sessions\Wp;
+
+use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
+use Sessions\Session;
+use Sessions\Stored;
+
+/** From the cart to a booking: an order holds its seats before anybody pays, and has them for good once it is paid. */
+final class Orders
+{
+    /** Cancels an order that nobody paid, so that its seats are for sale again. */
+    public const LATE = 'sessions_order_late';
+
+    private const SESSION = '_sessions_session';
+    private const CART = '_sessions_cart';
+
+    /** In these an order has no seats: it isn't placed yet, or it is over. */
+    private const WITHOUT = ['checkout-draft', 'cancelled', 'refunded', 'trash'];
+
+    /** In these somebody may still pay. */
+    private const UNPAID = ['pending', 'failed'];
+
+    public static function register(): void
+    {
+        add_action('woocommerce_checkout_create_order_line_item', self::write(...), 10, 3);
+        add_filter('woocommerce_hidden_order_itemmeta', self::hide(...));
+        // After WooCommerce has reserved its stock, so that nothing is held for an order it refuses.
+        add_action('woocommerce_checkout_order_created', self::take(...), 20);
+        add_action('woocommerce_store_api_checkout_order_processed', self::take(...), 20);
+        add_action('woocommerce_before_pay_action', self::payAgain(...));
+        add_action('woocommerce_order_status_changed', self::changed(...), 10, 4);
+        add_action('woocommerce_order_refunded', self::refunded(...));
+        add_action('woocommerce_trash_order', self::gone(...));
+        add_action('woocommerce_before_delete_order', self::gone(...));
+        add_action('woocommerce_untrash_order', self::back(...));
+        add_action(self::LATE, self::late(...));
+    }
+
+    /** What the line of the cart knows goes to the line of the order. Whoever reads the order sees the date of that moment. */
+    public static function write(mixed $item, mixed $key, mixed $line): void
+    {
+        $session = Timetable::session(Cart::of($line));
+        if (!$item instanceof \WC_Order_Item_Product || $session === null) {
+            return;
+        }
+        $item->add_meta_data(self::SESSION, (string) $session->id, true);
+        foreach (Words::describe($session) as ['key' => $name, 'value' => $value]) {
+            $item->add_meta_data($name, $value, true);
+        }
+    }
+
+    /**
+     * The number is for this plugin; the shop owner sees the date.
+     *
+     * @return array<array-key, mixed>
+     */
+    public static function hide(mixed $keys): array
+    {
+        return [...Stored::list($keys), self::SESSION];
+    }
+
+    /**
+     * The last moment before the payment.
+     *
+     * @throws RouteException when a session is full; both checkouts show its text, and nothing is paid
+     */
+    public static function take(mixed $order): void
+    {
+        if ($order instanceof \WC_Order && self::seats($order) !== []) {
+            $order->update_meta_data(self::CART, Cart::token());
+            $order->save_meta_data();
+            $full = self::hold($order);
+            if ($full !== []) {
+                throw new RouteException('sessions_full', esc_html(self::sorry($full)), 409);
+            }
+        }
+    }
+
+    /** From the link to pay for an order that failed or was made earlier. */
+    public static function payAgain(mixed $order): void
+    {
+        $full = $order instanceof \WC_Order ? self::hold($order) : [];
+        if ($full !== []) {
+            wc_add_notice(esc_html(self::sorry($full)), 'error');
+        }
+    }
+
+    public static function changed(mixed $id, mixed $from, mixed $to, mixed $order): void
+    {
+        if (!$order instanceof \WC_Order) {
+            return;
+        }
+        if (in_array($to, self::WITHOUT, true)) {
+            Ledger::giveBack($order->get_id());
+        } elseif (!in_array($to, self::UNPAID, true)) {
+            self::book($order);
+        }
+    }
+
+    /** Seats that were refunded are for sale again, also when the rest of the order stays. */
+    public static function refunded(mixed $id): void
+    {
+        $order = wc_get_order(Stored::number($id));
+        foreach ($order instanceof \WC_Order ? self::seats($order) : [] as $items) {
+            foreach ($items as $item => $seats) {
+                Ledger::reduce($item, $seats);
+            }
+        }
+    }
+
+    public static function gone(mixed $id): void
+    {
+        Ledger::giveBack(Stored::number($id));
+    }
+
+    public static function back(mixed $id): void
+    {
+        $order = wc_get_order(Stored::number($id));
+        if ($order instanceof \WC_Order) {
+            self::changed($id, 'trash', $order->get_status(), $order);
+        }
+    }
+
+    public static function late(mixed $id): void
+    {
+        $order = wc_get_order(Stored::number($id));
+        // Whoever tried again has a later task.
+        if ($order instanceof \WC_Order && $order->has_status('pending') && !Ledger::waits($order->get_id())) {
+            $order->update_status('cancelled', __('Not paid in time, so its places are for sale again.', 'wp-woo-bookings'));
+        }
+    }
+
+    /**
+     * Holds all seats of an order that is about to be paid, or none.
+     *
+     * @return list<string> the dates that have too few left
+     */
+    private static function hold(\WC_Order $order): array
+    {
+        $cart = Stored::text($order->get_meta(self::CART));
+        $sessions = array_map(array_sum(...), self::seats($order));
+        $full = [];
+        foreach ($sessions as $session => $seats) {
+            if (!self::try(static fn(): bool => Ledger::hold($cart, $session, $seats, Cart::patience(true), $order->get_id()) === null)) {
+                $full[] = self::name($session);
+            }
+        }
+        if ($full === [] && $sessions !== []) {
+            as_schedule_single_action(time() + Cart::patience(true) + 1, self::LATE, [$order->get_id()], 'sessions');
+        }
+        foreach ($full === [] ? [] : $sessions as $session => $seats) {
+            self::try(static fn(): bool => Ledger::hold($cart, $session, $seats, Cart::patience(false)) === null); // back to the cart, with the time of a cart
+        }
+
+        return $full;
+    }
+
+    /** The money is there. If the seats are gone already, a person has to sort it out. */
+    private static function book(\WC_Order $order): void
+    {
+        $cart = Stored::text($order->get_meta(self::CART));
+        $full = [];
+        foreach (self::seats($order) as $session => $items) {
+            if (!self::try(static fn(): bool => Ledger::book($order->get_id(), $session, array_filter($items), $cart) === null)) {
+                $full[] = self::name($session);
+            }
+        }
+        if ($full === []) {
+            return;
+        }
+        /* translators: 1: number of an order, 2: one or more dates */
+        $text = sprintf(__('Order %1$s was paid, but its places could not be booked: %2$s. Offer the customer another date or a refund.', 'wp-woo-bookings'), $order->get_order_number(), implode('; ', $full));
+        $order->add_order_note($text);
+        wp_mail(Stored::text(get_option('admin_email')), __('A paid order without its places', 'wp-woo-bookings'), $text . "\n\n" . $order->get_edit_order_url());
+    }
+
+    /**
+     * A session that is gone, or a database that gave up, is no reason to lose a payment or to show a visitor its words.
+     *
+     * @param \Closure(): bool $change
+     */
+    private static function try(\Closure $change): bool
+    {
+        try {
+            return $change();
+        } catch (\RuntimeException) {
+            return false;
+        }
+    }
+
+    /** @return array<int, non-empty-array<int, int>> the seats of each line, without those refunded, by session and by the id of the line */
+    private static function seats(\WC_Order $order): array
+    {
+        $seats = [];
+        foreach ($order->get_items() as $id => $item) {
+            $session = Stored::number($item->get_meta(self::SESSION));
+            if ($session > 0) {
+                $seats[$session][(int) $id] = max(0, $item->get_quantity() - abs($order->get_qty_refunded_for_item($id)));
+            }
+        }
+
+        return $seats;
+    }
+
+    private static function name(int $id): string
+    {
+        $session = Timetable::session($id);
+
+        return $session instanceof Session ? Words::when($session) : __('a date that is no longer offered', 'wp-woo-bookings');
+    }
+
+    /** @param list<string> $full */
+    private static function sorry(array $full): string
+    {
+        /* translators: %s: one or more dates */
+        return sprintf(__('Somebody else was faster, there are not enough places left: %s. Please choose another date. Nothing was charged.', 'wp-woo-bookings'), implode('; ', $full));
+    }
+}

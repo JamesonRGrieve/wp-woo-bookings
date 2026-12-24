@@ -23,10 +23,7 @@ final class LedgerTest extends TestCase
 
     protected function setUp(): void
     {
-        Tables::install();
-        foreach (['room', 'session', 'meeting', 'hold', 'booking'] as $table) {
-            Tables::run('DELETE FROM %i', Tables::name($table));
-        }
+        ShopTestCase::clear();
         $this->room = Timetable::addRoom('Hall', 10, '12 Sample Street');
         $this->class = Timetable::addSession(5, $this->room, [new Meeting(9000, 12000)], 6);
         $this->other = Timetable::addSession(6, $this->room, [new Meeting(11000, 13000), new Meeting(99000, 99900)]);
@@ -34,8 +31,8 @@ final class LedgerTest extends TestCase
 
     public function testASessionIsReadAsItWasPlanned(): void
     {
-        self::assertEquals(new Session($this->class, $this->room, 6, false, [new Meeting(9000, 12000)]), Timetable::session($this->class));
-        self::assertEquals(new Session($this->other, $this->room, null, false, [new Meeting(11000, 13000), new Meeting(99000, 99900)]), Timetable::session($this->other));
+        self::assertEquals(new Session($this->class, 5, $this->room, 6, false, [new Meeting(9000, 12000)]), Timetable::session($this->class));
+        self::assertEquals(new Session($this->other, 6, $this->room, null, false, [new Meeting(11000, 13000), new Meeting(99000, 99900)]), Timetable::session($this->other));
         self::assertNull(Timetable::session(999));
     }
 
@@ -67,7 +64,7 @@ final class LedgerTest extends TestCase
 
         self::assertSame(6, $this->left($this->class));
         self::assertNull(Ledger::hold('bob', $this->class, 6, 900));
-        self::assertSame(0, Ledger::book(11, 101, $this->class, 6, 'ann')?->left);
+        self::assertSame(0, Ledger::book(11, $this->class, [101 => 6], 'ann')?->left);
     }
 
     public function testARoomIsSharedWithTheClassBesideIt(): void
@@ -81,16 +78,20 @@ final class LedgerTest extends TestCase
     public function testAnOrderTakesTheSeatsOfItsCart(): void
     {
         Ledger::hold('ann', $this->class, 6, 900);
+        self::assertNull(Ledger::hold('ann', $this->class, 6, 3600, 11));
+        Ledger::release('ann', $this->class);
+        self::assertSame([6, 0, true], [Ledger::held('ann', $this->class), $this->left($this->class), Ledger::waits(11)]);
 
-        self::assertNull(Ledger::hold('order:11', $this->class, 6, 3600, 'ann'));
-        self::assertNull(Ledger::hold('order:11', $this->class, 6, 3600, 'ann'));
-        self::assertSame(0, $this->left($this->class, 'ann'));
+        self::assertNull(Ledger::book(11, $this->class, [101 => 4, 102 => 2], 'ann'));
+        self::assertNull(Ledger::book(11, $this->class, [101 => 4, 102 => 2], 'ann'));
+        self::assertSame([0, 0, false], [Ledger::held('ann', $this->class), $this->left($this->class, 'ann'), Ledger::waits(11)]);
 
-        self::assertNull(Ledger::book(11, 101, $this->class, 6, 'order:11'));
-        self::assertNull(Ledger::book(11, 101, $this->class, 6, 'order:11'));
-        self::assertSame(0, $this->left($this->class, 'order:11'));
-
-        Ledger::giveBack(101);
+        Ledger::reduce(101, 1);
+        Ledger::reduce(102, 0);
+        self::assertSame(5, $this->left($this->class));
+        Ledger::giveBack(0);
+        self::assertSame(5, $this->left($this->class));
+        Ledger::giveBack(11);
         self::assertSame(6, $this->left($this->class));
     }
 
@@ -116,7 +117,7 @@ final class LedgerTest extends TestCase
         add_filter('query', $break);
         $quiet = Tables::database()->suppress_errors();
         try {
-            Ledger::hold('order:11', $this->class, 4, 900, 'ann');
+            Ledger::hold('ann', $this->class, 5, 900);
             self::fail('It was held.');
         } catch (\RuntimeException) {
             self::assertSame(3, $tries);

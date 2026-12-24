@@ -11,5 +11,8 @@ final class Plugin
     public static function boot(): void
     {
         add_action('init', Tables::install(...));
+        // WordPress lets nobody switch the plugin on without WooCommerce, but it can still be missing after a failed update.
+        add_action('woocommerce_loaded', Cart::register(...));
+        add_action('woocommerce_loaded', Orders::register(...));
     }
 }

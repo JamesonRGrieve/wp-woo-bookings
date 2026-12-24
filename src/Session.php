@@ -16,9 +16,20 @@ final readonly class Session
      */
     public function __construct(
         public int $id,
+        public int $product,
         public int $room,
         public ?int $most,
         public bool $over,
         public array $meetings,
     ) {}
+
+    public function start(): int
+    {
+        return min(array_map(static fn(Meeting $meeting): int => $meeting->start, $this->meetings));
+    }
+
+    public function end(): int
+    {
+        return max(array_map(static fn(Meeting $meeting): int => $meeting->end, $this->meetings));
+    }
 }
