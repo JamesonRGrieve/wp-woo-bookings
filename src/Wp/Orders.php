@@ -98,6 +98,27 @@ final class Orders
         }
     }
 
+    /**
+     * Moves a line with all its seats. What it costs stays as it is.
+     *
+     * @param string $history who did it, for the history of both sessions
+     *
+     * @return string what happened, or nothing when there are not enough seats
+     */
+    public static function move(\WC_Order_Item_Product $item, Session $from, Session $to, string $history): string
+    {
+        if (!self::try(static fn(): bool => Ledger::move($item->get_id(), $to->id) === null)) {
+            return '';
+        }
+        self::put($item, $to, $from);
+        $item->save();
+        History::note($from->id, $history);
+        History::note($to->id, $history);
+
+        /* translators: 1: name of a course, 2: a date and time, 3: a date and time */
+        return sprintf(__('%1$s was moved from %2$s to %3$s.', 'wp-woo-bookings'), $item->get_name(), Words::when($from), Words::when($to));
+    }
+
     /** The line stays, with the date it was for, but it has no seats any more, whatever happens to the order. */
     public static function drop(\WC_Order_Item_Product $item): void
     {

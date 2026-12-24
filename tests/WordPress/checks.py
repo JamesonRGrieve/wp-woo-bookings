@@ -46,6 +46,8 @@ foreach (['one', 'two', 'three'] as $day => $name) { // two sessions in one room
     $ids[$name] = [Timetable::addSession($course, $hall, $times), Timetable::addSession($course, $hall, $times, 5)];
 }
 $ids['free'] = [Timetable::addSession($course, $hall, $at(9))];
+$ids['goal'] = [Timetable::addSession($course, $hall, $at(10), 2)];
+update_option('sessions_move_hours', '0');
 update_option('woocommerce_coming_soon', 'no');
 update_option('woocommerce_default_country', 'CA:SK');
 update_option('woocommerce_bacs_settings', ['enabled' => 'yes', 'title' => 'Bank transfer']);
@@ -90,6 +92,19 @@ class Visitor:
         headers = {"Content-Type": "application/json", "Nonce": nonce}
         status, text, _ = self.ask(CHECKOUT, json.dumps(order).encode(), headers)
         return status, text
+
+
+    def order(self, session: int) -> dict[str, str]:
+        """Buy one seat; what the form to move it needs."""
+        self.choose(session, 1)
+        answer = json.loads(self.pay(self.nonce())[1])
+        address = urllib.parse.urlsplit(answer["payment_result"]["redirect_url"])
+        line = re.search(r'name="sessions_line" value="(\d+)"', self.ask(f"{address.path}?{address.query}")[1])
+        return {"order": answer["order_id"], "key": answer["order_key"], "sessions_line": line[1] if line else ""}
+
+    def move(self, booking: dict[str, str], to: int) -> str:
+        """Move it, and read the page that says how it went."""
+        return self.ask("/", urllib.parse.urlencode(booking | {"sessions_to": to}).encode())[1]
 
 
 def together[T](jobs: list[Callable[[], T]]) -> list[T]:
@@ -177,6 +192,20 @@ class Checks:
         self.check("the page shows what is full", passed=[shown.get(one) for one in full] == [False] * 4, found=lines)
         self.check("and what is free", passed=shown.get(self.sessions["free"][0]) is True, found=lines)
 
+    def moves(self) -> None:
+        """Five people have booked and all want to move to a session with two seats."""
+        old, new = self.sessions["free"][0], self.sessions["goal"][0]
+        people = self.visitors()[:5]
+        bookings = [who.order(old) for who in people]
+        pairs = zip(people, bookings, strict=True)
+        pages = together([lambda who=who, booking=booking: who.move(booking, new) for who, booking in pairs])
+        found = [self.booked([new]), self.booked([old])]
+        self.check("two of five can move, the others keep their seat", passed=found == [2, 3], found=found)
+        told = ["not enough places left on that date" in page for page in pages].count(True)
+        self.check("and the others are told why", passed=told == 3, found=told)
+        apart = self.wp("eval", "echo wp_json_encode(Sessions\\Wp\\Check::differences());")
+        self.check("every order has the seats it says", passed=apart == "[]", found=apart)
+
     def log(self) -> None:
         """Look for our plugin in the error log."""
         read = "$log = WP_CONTENT_DIR . '/debug.log'; echo is_file($log) ? file_get_contents($log) : '';"
@@ -193,6 +222,7 @@ def main() -> int:
     checks.orders("two", 1)
     checks.orders("three", 2)
     checks.page()
+    checks.moves()
     checks.log()
     print(f"{checks.failed} failed")
     return 1 if checks.failed else 0

@@ -13,7 +13,7 @@ pay like for any other product. No seat is sold twice. Free, without a paid tier
   account.
 - **Customers help themselves**, if you allow it: move to another date or cancel, until as many hours before as you say.
 - **Reminders** by email the day before, to the buyer and to everybody who comes, with a file for their calendar.
-- **Bookings by staff** for somebody who calls or stands at the desk.
+- **Staff** book for somebody who calls or stands at the desk, and move a booking to another date.
 - **A history** of who changed what, and **a check** that every order has the seats it says.
 - **For everybody**: the list of dates works with a keyboard, a screen reader and without JavaScript.
 
@@ -39,7 +39,7 @@ both checkouts of WooCommerce and for a shop that runs on several servers.
    `[sessions room=3]` for some.
 
 Click a product in *Bookings* to give it prices for each kind of person or room. The page of a session has its number of
-seats, its own prices, who booked, who comes and a form to book for somebody. At the bottom of *Bookings* you say how early
+seats, its own prices, who booked, who comes, and forms to book for somebody and to move a booking. At the bottom of *Bookings* you say how early
 and how late customers can book, move and cancel.
 
 A product with sessions can't be bought without a date any more. A session that somebody booked can't be removed; move or
@@ -51,7 +51,8 @@ Leave that page out of the cache to spare them that.
 ## What it doesn't do
 
 - Refund by itself. When a customer cancels, you get an email and decide.
-- Move a booking to a date with another price, or move only some of its seats.
+- Charge a difference in price. Customers can only move to a date for the same price; staff can choose any date, and change the
+  order themselves. A booking always moves with all its seats.
 - Rentals by the day or night, Google Calendar and deposits.
 
 ## For developers

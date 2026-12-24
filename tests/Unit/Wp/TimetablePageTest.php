@@ -23,7 +23,7 @@ use Sessions\Wp\TimetablePage;
 
 final class TimetablePageTest extends ShopTestCase
 {
-    private const ACTIONS = ['sessions_room', 'sessions_plan', 'sessions_change', 'sessions_remove', 'sessions_rules', 'sessions_prices', 'sessions_book'];
+    private const ACTIONS = ['sessions_room', 'sessions_plan', 'sessions_change', 'sessions_remove', 'sessions_rules', 'sessions_prices', 'sessions_book', 'sessions_move'];
 
     private string $target = '';
 
@@ -289,6 +289,44 @@ final class TimetablePageTest extends ShopTestCase
         self::assertSame([], $this->orders());
         Prices::set($this->product, 0, $this->class, 0, Prices::NOT);
         self::assertStringNotContainsString('Book for somebody', self::page(['session' => (string) $this->class]));
+    }
+
+    public function testStaffMoveABooking(): void
+    {
+        $session = (string) $this->class;
+        self::assertStringNotContainsString('Move a booking', self::page(['session' => $session]), 'nobody booked');
+        $kind = Prices::addKind($this->product, 'Adult', '20');
+        $this->send('sessions_book', ['session' => $session, 'first' => 'Ann', 'last' => 'Lee', 'seats' => [$kind => '2'], 'paid' => '1']);
+        self::assertStringNotContainsString('Move a booking', self::page(['session' => $session]), 'there is no other date');
+
+        $later = Timetable::addSession($this->product, $this->room, [self::meeting(7)], 4);
+        $small = Timetable::addSession($this->product, $this->room, [self::meeting(14)], 1);
+        Prices::set($this->product, 0, $later, $kind, '35');
+        $order = $this->orders()[0] ?? null;
+        self::assertInstanceOf(\WC_Order::class, $order);
+        $line = (string) array_key_first($order->get_items());
+        $page = self::page(['session' => $session]);
+        self::assertStringContainsString("<option value=\"{$line}\">{$order->get_order_number()}, Ann Lee, Adult: 2</option>", $page);
+        self::assertStringContainsString("<option value=\"{$later}\">", $page);
+
+        foreach ([['session' => '987654'], ['line' => '987654'], ['to' => $session], ['to' => '']] as $wrong) {
+            $this->send('sessions_move', $wrong + ['session' => $session, 'line' => $line, 'to' => (string) $later]);
+            self::assertStringEndsWith('result=wrong', $this->target);
+        }
+        $this->send('sessions_move', ['session' => $session, 'line' => $line, 'to' => (string) $small]);
+        self::assertStringEndsWith('result=full', $this->target);
+        self::assertSame([$order->get_id() => 2], Ledger::orders($this->class), 'nothing was changed');
+
+        $this->send('sessions_move', ['session' => $session, 'line' => $line, 'to' => (string) $later]);
+        self::assertStringEndsWith("session={$session}&result=saved", $this->target);
+        self::assertSame([[], [$order->get_id() => 2]], [Ledger::orders($this->class), Ledger::orders($later)]);
+        $order = wc_get_order($order->get_id());
+        self::assertInstanceOf(\WC_Order::class, $order);
+        self::assertSame([$later], array_keys(Orders::seats($order)));
+        self::assertSame(40.0, (float) $order->get_total(), 'the amount is for staff to change');
+        self::assertStringContainsString('was moved from 2100-01-05', $order->get_customer_order_notes()[0]->comment_content ?? '');
+        self::assertStringContainsString('was moved by staff', self::page(['session' => (string) $later]));
+        self::assertSame([], Check::differences());
     }
 
     public function testTheHistory(): void

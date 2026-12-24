@@ -20,7 +20,7 @@ final class Changes
     private const TO = 'sessions_to';
 
     /** The dates to choose from are those of the next year. */
-    private const AHEAD = 31536000;
+    public const AHEAD = 31536000;
 
     public static function register(): void
     {
@@ -82,28 +82,14 @@ final class Changes
     private static function move(\WC_Order $order, \WC_Order_Item_Product $item, Session $from, int $to): void
     {
         $session = self::others($order, $item->get_id(), $from)[$to] ?? null;
-        if ($session === null || !self::moved($item->get_id(), $to)) {
+        /* translators: %s: number of an order */
+        $text = $session === null ? '' : Orders::move($item, $from, $session, sprintf(__('Order %s was moved by the customer.', 'wp-woo-bookings'), $order->get_order_number()));
+        if ($text === '') {
             wc_add_notice(__('There are not enough places left on that date, so nothing was changed. Please choose another one.', 'wp-woo-bookings'), 'error');
 
             return;
         }
-        Orders::put($item, $session, $from);
-        $item->save();
-        /* translators: %s: number of an order */
-        $text = sprintf(__('Order %s was moved by the customer.', 'wp-woo-bookings'), $order->get_order_number());
-        History::note($from->id, $text);
-        History::note($session->id, $text);
-        /* translators: 1: name of a course, 2: a date and time, 3: a date and time */
-        self::tell($order, sprintf(__('%1$s was moved from %2$s to %3$s.', 'wp-woo-bookings'), $item->get_name(), Words::when($from), Words::when($session)), __('A customer moved a booking', 'wp-woo-bookings'), '');
-    }
-
-    private static function moved(int $item, int $to): bool
-    {
-        try {
-            return Ledger::move($item, $to) === null;
-        } catch (\RuntimeException) {
-            return false; // it was removed or cancelled in the same moment
-        }
+        self::tell($order, $text, __('A customer moved a booking', 'wp-woo-bookings'), '');
     }
 
     /** The order says so first: it is what books the seats again when its status changes. */
@@ -180,7 +166,7 @@ final class Changes
     }
 
     /** @param array<int, Session> $sessions */
-    private static function dates(array $sessions): string
+    public static function dates(array $sessions): string
     {
         $rooms = Timetable::rooms();
         $html = '';

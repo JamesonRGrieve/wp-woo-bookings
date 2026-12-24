@@ -14,10 +14,12 @@ use Sessions\Stored;
 final class Desk
 {
     private const ACTION = 'sessions_book';
+    private const MOVE = 'sessions_move';
 
     public static function register(): void
     {
         Screen::answer(self::ACTION, self::take(...));
+        Screen::answer(self::MOVE, self::move(...));
     }
 
     /** Also for a session that customers can no longer book, but not for one with nobody it is offered to. */
@@ -39,6 +41,75 @@ final class Desk
         $fields[__('Already paid', 'wp-woo-bookings')] = '<input type="checkbox" name="paid" value="1">';
 
         return $kinds === [] ? '' : '<h2>' . esc_html__('Book for somebody', 'wp-woo-bookings') . '</h2>' . Screen::form(self::ACTION, ['session' => $session->id], $fields);
+    }
+
+    /** Staff may move a booking at any time and to any price. */
+    public static function moves(Session $session): string
+    {
+        $dates = Changes::dates(self::others($session));
+        $lines = '';
+        foreach (self::lines($session) as $id => [$order, $item]) {
+            $whom = implode('', array_map(static fn(array $one): string => ", {$one['value']}", Words::whom(Prices::kinds($session->product)[Orders::kind($order, $id)] ?? null)));
+            $lines .= "<option value=\"{$id}\">" . esc_html("{$order->get_order_number()}, {$order->get_formatted_billing_full_name()}{$whom}: " . Ledger::line($id)) . '</option>';
+        }
+
+        return $dates === '' || $lines === '' ? '' : '<h2>' . esc_html__('Move a booking to another date', 'wp-woo-bookings') . '</h2><p>'
+            . esc_html__('The customer gets an email with the new date. The amount of the order stays as it is; charge or refund a difference in the order.', 'wp-woo-bookings') . '</p>'
+            . Screen::form(self::MOVE, ['session' => $session->id], [
+                __('Order and seats', 'wp-woo-bookings') => "<select name=\"line\" required><option value=\"\"></option>{$lines}</select>",
+                __('New date', 'wp-woo-bookings') => "<select name=\"to\" required><option value=\"\"></option>{$dates}</select>",
+            ]);
+    }
+
+    /** @return array<string, int|string> */
+    private static function move(): array
+    {
+        $session = Timetable::session(Stored::number($_POST['session'] ?? 0));
+        $to = $session === null ? null : self::others($session)[Stored::number($_POST['to'] ?? 0)] ?? null;
+        $line = $session === null ? null : self::lines($session)[Stored::number($_POST['line'] ?? 0)] ?? null;
+        if ($session === null || $to === null || $line === null) {
+            return ['session' => $session->id ?? 0, 'result' => 'wrong'];
+        }
+        [$order, $item] = $line;
+        /* translators: %s: number of an order */
+        $text = Orders::move($item, $session, $to, sprintf(__('Order %s was moved by staff.', 'wp-woo-bookings'), $order->get_order_number()));
+        if ($text !== '') {
+            $order->add_order_note($text, 1, true); // WooCommerce mails it to the customer
+        }
+
+        return ['session' => $session->id, 'result' => $text === '' ? 'full' : 'saved'];
+    }
+
+    /** @return array<int, Session> sessions of the same product that aren't over and have a seat left, by id */
+    private static function others(Session $session): array
+    {
+        $sessions = Timetable::between(time(), time() + Changes::AHEAD, $session->product);
+        $left = Ledger::all($sessions);
+        $others = [];
+        foreach ($sessions as $other) {
+            if ($other->id !== $session->id && ($left[$other->id]->left ?? 0) > 0) {
+                $others[$other->id] = $other;
+            }
+        }
+
+        return $others;
+    }
+
+    /** @return array<int, array{\WC_Order, \WC_Order_Item_Product}> what is booked in a session, by the id of the line */
+    private static function lines(Session $session): array
+    {
+        $lines = [];
+        foreach (array_keys(Ledger::orders($session->id)) as $number) {
+            $order = wc_get_order($number);
+            foreach ($order instanceof \WC_Order ? array_keys(Orders::seats($order)[$session->id] ?? []) : [] as $id) {
+                $item = $order->get_item($id);
+                if ($item instanceof \WC_Order_Item_Product && Ledger::line($id) > 0) {
+                    $lines[$id] = [$order, $item];
+                }
+            }
+        }
+
+        return $lines;
     }
 
     /** @return array<string, int|string> */
