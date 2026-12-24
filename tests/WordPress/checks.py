@@ -120,6 +120,22 @@ wp_set_current_user(get_user_by('login', 'morgan')->ID);
 $_POST = ['_wpnonce' => wp_create_nonce('sessions_answer'), 'session' => %d, 'order' => %d, 'answer' => 'yes'];
 do_action('admin_post_sessions_answer');
 """
+# Somebody signed in, as the browser of the shop owner.
+SIGNED_IN = """
+$user = get_user_by('login', 'morgan')->ID;
+$end = time() + 3600;
+$token = WP_Session_Tokens::get_instance($user)->create($end);
+echo AUTH_COOKIE . '=' . wp_generate_auth_cookie($user, $end, 'auth', $token) . '; '
+    . LOGGED_IN_COOKIE . '=' . wp_generate_auth_cookie($user, $end, 'logged_in', $token);
+"""
+# An order of another plugin, and the row about it in the file of that one: one of a product, for two people.
+SOLD = r"""
+$one = Sessions\Wp\Timetable::session(%d);
+$order = wc_create_order(['status' => 'processing']);
+$item = $order->add_product(wc_get_product($one->product));
+$times = [gmdate('c', $one->start()), gmdate('c', $one->end())];
+echo implode(',', [77, 'paid', ...$times, $one->product, $order->get_id(), $item, 2]);
+"""
 TICKETS = """
 echo Sessions\\Wp\\Tickets::address(wc_get_order(%d));
 """
@@ -440,6 +456,37 @@ class Checks:
         twice = [answer.count("result=twice") for answer in answers]
         self.check("it lets one person in", passed=[sum(here), sum(twice)] == [1, 3], found=answers)
 
+    def takeover(self) -> None:
+        """The shop owner sends the file of another plugin with the form: a trial, then for good, then once more."""
+        session = int(self.wp("eval", GOAL % (self.sessions["free"][0], 21)))
+        titles = "ID,Status,Start,End,Product ID,Order ID,Order item ID,Persons total"
+        text = f"{titles}\n{self.wp('eval', SOLD % session)}"
+        cookies = {"Cookie": self.wp("eval", SIGNED_IN).strip()}
+        owner = self.visitors()[0]
+        page = owner.ask("/wp-admin/admin.php?page=sessions&takeover=1", headers=cookies)[1]
+        nonce = re.search(r'name="_wpnonce" value="([^"]+)"', page)
+        fields = {
+            "action": "sessions_takeover",
+            "_wpnonce": nonce[1] if nonce else "",
+            "room": self.wp("eval", ROOM % session).strip(),
+        }
+
+        def send(more: dict[str, str]) -> str:
+            parts = [f'name="{key}"\r\n\r\n{value}' for key, value in (fields | more).items()]
+            parts.append(f'name="file"; filename="bookings.csv"\r\nContent-Type: text/csv\r\n\r\n{text}')
+            body = "".join(f"--edge\r\nContent-Disposition: form-data; {part}\r\n" for part in parts) + "--edge--\r\n"
+            kind = {"Content-Type": "multipart/form-data; boundary=edge"}
+            return owner.ask("/wp-admin/admin-post.php", body.encode(), cookies | kind)[1]
+
+        trial = send({"trial": "1"})
+        self.check("a trial of the importer", passed="brought over: 1, with 2 places" in trial, found=trial[-3000:])
+        self.check("saves nothing", passed=self.booked([session]) == 0, found=self.booked([session]))
+        real = send({})
+        self.check("then the booking comes over", passed="brought over: 1, with 2 places" in real, found=real[-3000:])
+        again = send({})
+        self.check("and only once", passed="Here already: 1." in again, found=again[-3000:])
+        self.check("with its two places", passed=self.booked([session]) == 2, found=self.booked([session]))
+
     def requests(self) -> None:
         """Three people want one of two seats that staff confirm first."""
         session = int(self.wp("eval", ASKS))
@@ -489,6 +536,7 @@ def main() -> int:
     checks.retime()
     checks.waiting()
     checks.tickets()
+    checks.takeover()
     checks.requests()
     checks.log()
     print(f"{checks.failed} failed")
