@@ -76,9 +76,12 @@ final class Calendar
     /** Where the product stands without a date: what the cheapest kind costs. The shop owner's own list keeps the price they typed. */
     public static function lowest(mixed $html, mixed $product): string
     {
-        $kinds = $product instanceof \WC_Product && !is_admin() ? Prices::kinds($product->get_id()) : [];
+        if (!$product instanceof \WC_Product || is_admin()) {
+            return Stored::text($html);
+        }
+        $kinds = Prices::kinds($product->get_id());
 
-        return $kinds === [] || !$product instanceof \WC_Product ? Stored::text($html) : self::price($product, $kinds);
+        return $kinds === [] ? Stored::text($html) : self::price($product, $kinds);
     }
 
     private static function own(mixed $product): bool

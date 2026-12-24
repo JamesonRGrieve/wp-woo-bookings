@@ -112,6 +112,7 @@ final class PricesTest extends ShopTestCase
         $product = wc_get_product($this->product);
         self::assertInstanceOf(\WC_Product::class, $product);
         self::assertStringContainsString('8.00', Calendar::lowest('10.00', $product));
+        self::assertSame('10.00', Calendar::lowest('10.00', null));
         self::assertSame('10.00', Calendar::lowest('10.00', wc_get_product(self::product('Mug'))));
 
         Prices::set($this->product, 0, $this->class, $adult, Prices::NOT);
