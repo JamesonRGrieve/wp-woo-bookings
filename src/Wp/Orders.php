@@ -194,7 +194,7 @@ final class Orders
     }
 
     /** @return array<int, non-empty-array<int, int>> the seats of each line, without those refunded, by session and by the id of the line */
-    private static function seats(\WC_Order $order): array
+    public static function seats(\WC_Order $order): array
     {
         $seats = [];
         foreach ($order->get_items() as $id => $item) {

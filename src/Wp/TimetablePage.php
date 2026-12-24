@@ -299,14 +299,24 @@ final class TimetablePage
         foreach (Ledger::orders($id) as $number => $seats) {
             $order = wc_get_order($number);
             if ($order instanceof \WC_Order) {
-                $rows[] = [esc_html($order->get_formatted_billing_full_name()), esc_html($order->get_billing_email()), (string) $seats, '<a href="' . esc_url($order->get_edit_order_url()) . '">' . esc_html($order->get_order_number()) . '</a>'];
+                $rows[] = [esc_html($order->get_formatted_billing_full_name()), esc_html($order->get_billing_email()), (string) $seats, self::people(Attendees::of($order, $id)), '<a href="' . esc_url($order->get_edit_order_url()) . '">' . esc_html($order->get_order_number()) . '</a>'];
             }
         }
         echo '<h1>' . esc_html(self::product($session->product)) . '</h1><p>' . esc_html(implode(', ', array_column(Words::describe($session), 'value')) . '. ' . __('Seats left:', 'wp-woo-bookings') . ' ' . self::left($session, Ledger::seats($session))) . '</p>'
             . self::form('sessions_change', ['session' => $id], self::limits($session->most, $session->over))
             . '<h2>' . esc_html__('Who booked', 'wp-woo-bookings') . '</h2>'
-            . self::table([__('Name', 'wp-woo-bookings'), __('Email', 'wp-woo-bookings'), __('Seats', 'wp-woo-bookings'), __('Order', 'wp-woo-bookings')], $rows, __('Nobody yet.', 'wp-woo-bookings'))
+            . self::table([__('Name', 'wp-woo-bookings'), __('Email', 'wp-woo-bookings'), __('Seats', 'wp-woo-bookings'), __('Who comes', 'wp-woo-bookings'), __('Order', 'wp-woo-bookings')], $rows, __('Nobody yet.', 'wp-woo-bookings'))
             . ($rows === [] ? self::form('sessions_remove', ['session' => $id], [], __('Remove this session', 'wp-woo-bookings')) : '');
+    }
+
+    /** @param list<array{name: string, email: string}> $people */
+    private static function people(array $people): string
+    {
+        $names = array_map(static fn(array $one): string => $one['name'] === ''
+            ? '<em>' . esc_html__('Not known yet', 'wp-woo-bookings') . '</em>'
+            : esc_html($one['name'] . ($one['email'] === '' ? '' : " ({$one['email']})")), $people);
+
+        return implode('<br>', $names);
     }
 
     private static function product(int $id): string

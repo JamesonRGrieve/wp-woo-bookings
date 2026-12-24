@@ -132,11 +132,12 @@ final class TimetablePageTest extends ShopTestCase
         self::assertInstanceOf(\WC_Order::class, $order);
         $order->payment_complete();
         Ledger::book(987654, $this->class, [102 => 1], '');
+        Tables::run('REPLACE INTO %i (item, number, name, email) VALUES (%d, 0, %s, %s)', Tables::name('attendee'), (int) array_key_first($order->get_items()), 'Bo <i>', 'bo@example.org');
         $html = self::page(['session' => (string) $this->class]);
 
         self::assertStringContainsString('First aid</h1>', $html);
         self::assertStringContainsString('2100-01-05 09:00 – 12:00, Hall. Seats left: 3', $html);
-        self::assertStringContainsString('<td>Ann Lee</td><td>ann@example.org</td><td>2</td>', $html);
+        self::assertStringContainsString('<td>Ann Lee</td><td>ann@example.org</td><td>2</td><td>Bo &lt;i&gt; (bo@example.org)<br><em>Not known yet</em></td>', $html);
         self::assertStringNotContainsString('Remove this session', $html);
 
         $this->send('sessions_change', ['session' => (string) $this->class, 'most' => '20', 'over' => '1']);

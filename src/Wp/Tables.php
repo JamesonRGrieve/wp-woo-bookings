@@ -56,6 +56,11 @@ final class Tables
                 PRIMARY KEY  (item),
                 KEY order_id (order_id),
                 KEY session (session)',
+            'attendee' => 'item bigint(20) unsigned NOT NULL,
+                number int(10) unsigned NOT NULL,
+                name varchar(200) NOT NULL,
+                email varchar(200) NOT NULL,
+                PRIMARY KEY  (item, number)',
         ];
         foreach ($columns as $name => $definition) {
             dbDelta('CREATE TABLE ' . self::name($name) . " ({$definition}) " . self::database()->get_charset_collate() . ';');
