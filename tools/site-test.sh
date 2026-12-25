@@ -6,6 +6,8 @@
 #   systemd-run --user --scope -p MemoryMax=<cap> -p MemorySwapMax=0 \
 #     taskset -c <cores> env PORT=<first of five ports> bash tools/site-test.sh <result dir>
 #
+# WordPress reads the plugin from this repo, read-only (Git and Commits: no exports), with a vendor folder of its own over
+# the repo's.
 # It installs the commit that is checked out next to WooCommerce, on MariaDB, and runs tests/WordPress/checks.py against
 # it: many visitors at the same moment, which the unit tests can't be. The shop runs on two web servers, each with an
 # object cache of its own that the other one can't see; half of the visitors are on each. WordPress, WooCommerce and the
@@ -34,7 +36,9 @@ if [ -n "$(git -C "$repo" --no-optional-locks status --porcelain)" ]; then
 	exit 1
 fi
 mkdir -p "$result" && result="$(cd "$result" && pwd)" || exit 1
-mkdir -m 700 "$store" && mkdir "$store/plugin" "$store/bin" || exit 1
+mkdir -m 700 "$store" && mkdir "$store/vendor" "$store/bin" && mkdir -p "$repo/vendor" || exit 1
+plugin="/var/www/html/wp-content/plugins/$name"
+mounts=(-v "$job:/var/www/html" -v "$repo:$plugin:ro" -v "$store/vendor:$plugin/vendor:ro" -v "$store/site.ini:/usr/local/etc/php/conf.d/zz-site.ini:ro")
 podman() { command podman --root "$store/root" --runroot "$store/run" "$@"; }
 contained() { podman run --cgroups=disabled --network host "$@"; }
 cleanup() {
@@ -53,21 +57,20 @@ echo "memory_limit=1G" >"$store/site.ini" || exit 1 # wp starts further PHP proc
 cat >"$store/bin/wp" <<-WP
 	#!/usr/bin/env bash
 	exec podman --root "$store/root" --runroot "$store/run" run --cgroups=disabled --network host --rm -i --user 33:33 \
-		-e CACHE_PORT="\${CACHE_PORT:-}" -v "$job:/var/www/html" -v "$store/site.ini:/usr/local/etc/php/conf.d/zz-site.ini:ro" "$WP_IMAGE" php /usr/local/bin/wp --context=cli "\$@"
+		-e CACHE_PORT="\${CACHE_PORT:-}" ${mounts[*]@Q} "$WP_IMAGE" php /usr/local/bin/wp --context=cli "\$@"
 WP
 chmod +x "$store/bin/wp"
 wp() { "$store/bin/wp" "$@"; }
 
 # serve <name> <port> <port of its cache>
 serve() {
-	contained -d --name "$1" --user 33:33 -v "$job:/var/www/html" -v "$store/site.ini:/usr/local/etc/php/conf.d/zz-site.ini:ro" \
+	contained -d --name "$1" --user 33:33 "${mounts[@]}" \
 		-e PHP_CLI_SERVER_WORKERS=12 -e CACHE_PORT="$3" "$WP_IMAGE" php /usr/local/bin/wp server --host=127.0.0.1 --port="$2" || return 1
 	curl -sS -o /dev/null --retry 20 --retry-delay 1 --retry-connrefused "http://127.0.0.1:$2/"
 }
 
 prepare() {
-	git -C "$repo" archive HEAD | tar -x -C "$store/plugin" || return 1
-	contained --rm -v "$store/plugin:/app" -w /app -e COMPOSER_IPRESOLVE=4 docker.io/library/composer:2 \
+	contained --rm -v "$repo:/app:ro" -v "$store/vendor:/app/vendor" -w /app -e COMPOSER_IPRESOLVE=4 docker.io/library/composer:2 \
 		composer install --no-dev --no-interaction --no-progress --no-scripts || return 1
 	podman volume create "$job" >/dev/null || return 1
 	contained -d --name "$job-db" -e MARIADB_DATABASE=wp -e MARIADB_USER=wp -e MARIADB_PASSWORD="$DB_PASSWORD" \
@@ -78,6 +81,8 @@ prepare() {
 		sleep 2
 	done
 	contained --rm --user 0:0 -v "$job:/var/www/html" "$WP_IMAGE" chown -R 33:33 /var/www/html || return 1
+	# Or podman makes the folders above the plugin itself, and they are root's.
+	contained --rm --user 33:33 -v "$job:/var/www/html" "$WP_IMAGE" mkdir -p "$plugin" || return 1
 	wp core download --version="$WORDPRESS" --quiet || return 1
 	wp config create --dbname=wp --dbuser=wp --dbpass="$DB_PASSWORD" --dbhost="127.0.0.1:$db_port" --extra-php <<-PHP || return 1
 		define('DISABLE_WP_CRON', true);
@@ -89,8 +94,6 @@ prepare() {
 	PHP
 	wp core install --url="$site" --title="Sample Courses" --admin_user=morgan --admin_password="$ADMIN_PASSWORD" \
 		--admin_email=morgan@example.com --skip-email || return 1
-	tar -C "$store/plugin" -c . | contained --rm -i --user 33:33 -v "$job:/var/www/html" "$WP_IMAGE" sh -c \
-		"mkdir -p /var/www/html/wp-content/plugins/$name && cd /var/www/html/wp-content/plugins/$name && tar -x && rm -r tests tools" || return 1
 	wp plugin install woocommerce --version="$WOOCOMMERCE" --activate || return 1
 	wp plugin activate "$name" || return 1
 	wp plugin is-active "$name" || { echo "$name is not active"; return 1; }
