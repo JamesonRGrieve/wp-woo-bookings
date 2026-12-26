@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Pre-commit (PHP §11): the fast tier of tools/ci.sh. It runs on a build runner only: on the desktop, commit batch
-# work with --no-verify and run the gate on a runner lane (Git and Commits; no builds or tests on the desktop).
+# Pre-commit (PHP §11): the fast tier of tools/ci.sh, on the tree being committed. It runs on a build runner only
+# (no builds or tests on the desktop), so the commit is made there, with LANE set.
 set -euo pipefail
 if [ -z "${LANE:-}" ]; then
 	echo "pre-commit: no LANE set; the gate runs on a build runner (tools/ci.sh), never on the desktop" >&2
 	exit 1
 fi
-exec bash "$(git rev-parse --show-toplevel)/tools/ci.sh" "${TMPDIR:-/var/tmp}/precommit-$$" fast
+exec env CI_COMMITTING=1 bash "$(git rev-parse --show-toplevel)/tools/ci.sh" "${TMPDIR:-/var/tmp}/precommit-$$" fast

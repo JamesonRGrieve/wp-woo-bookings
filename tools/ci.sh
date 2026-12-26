@@ -29,6 +29,13 @@ store="/dev/shm/$job"
 # Rootless podman takes another store only from its own flags: CONTAINERS_STORAGE_CONF doesn't move it.
 podman() { command podman --root "$store/root" --runroot "$store/run" "$@"; }
 
+# What the files on disk have that the commit under test doesn't. In the pre-commit hook (CI_COMMITTING=1) that commit is
+# the one being made: a file staged for it, and since unchanged, belongs to it.
+foreign_changes() {
+	git -c safe.directory='*' -C "$1" --no-optional-locks status --porcelain --untracked-files=normal |
+		if [ -n "${CI_COMMITTING:-}" ]; then grep -v '^[MTADRC]  '; else cat; fi
+}
+
 main() {
 	local result="${1:?usage: tools/ci.sh <result dir> [fast|all|compat|bootstrap]}" tiers="${2:-all}"
 	local repo measure verdicts runtime="${CI_RUNTIME:-podman}"
@@ -39,11 +46,15 @@ main() {
 	verdicts="$result/verdicts.jsonl"
 	mkdir -p "$measure" "$repo/.ci" && : >"$verdicts"
 
-	if [ -n "$(git -c safe.directory='*' -C "$repo" --no-optional-locks status --porcelain --untracked-files=normal)" ]; then
-		echo "ci: FAIL, $repo has uncommitted changes; the gate runs one commit" >&2
+	if [ -n "$(foreign_changes "$repo")" ]; then
+		echo "ci: FAIL, $repo has changes outside the commit; the gate runs one commit" >&2
+		foreign_changes "$repo" >&2
 		return 1
 	fi
-	echo "ci: commit $(git -c safe.directory='*' -C "$repo" rev-parse HEAD) in $repo (runtime $runtime)"
+	echo "ci: commit $(git -c safe.directory='*' -C "$repo" rev-parse HEAD)$([ -z "${CI_COMMITTING:-}" ] || echo " and what is being committed on it") in $repo (runtime $runtime)"
+	# In a commit hook git names the commit's own index and repository in the environment; the tools below may run git elsewhere.
+	local variable
+	while read -r variable; do unset "$variable"; done < <(git rev-parse --local-env-vars)
 
 	step "ratchet self-test" python3 -I "$repo/tools/test_ratchet.py" || return 1
 
