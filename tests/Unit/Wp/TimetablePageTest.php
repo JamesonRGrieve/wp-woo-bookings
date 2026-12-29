@@ -99,7 +99,7 @@ final class TimetablePageTest extends ShopTestCase
 
     public function testARoomThatCannotBe(): void
     {
-        foreach ([['name' => ' ', 'zone' => 'UTC'], ['name' => 'Hall', 'zone' => 'Moon/Base'], ['name' => 'Hall', 'zone' => 'UTC', 'room' => '987654']] as $fields) {
+        foreach ([['name' => ' ', 'zone' => 'UTC'], ['name' => 'Hall', 'zone' => 'Moon/Base'], ['name' => 'Hall', 'zone' => ''], ['name' => 'Hall', 'zone' => 'UTC', 'room' => '987654']] as $fields) {
             $this->send('sessions_room', $fields);
             self::assertStringEndsWith('result=wrong', $this->target);
         }
