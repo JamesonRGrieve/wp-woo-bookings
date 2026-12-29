@@ -319,11 +319,27 @@ def php_dead_code(run: ToolRun, fork: Fork | None = None) -> int:
     return _phpstan_count(run, fork, dead=True)
 
 
+TERMINAL_CODE = re.compile(r"\x1b\[[0-9;]*m|\x1b\]8;;[^\x1b]*\x1b\\")
+PSALM_ISSUE = re.compile(r"^ERROR: \w+ - (.+?):(\d+):\d+ - ", re.MULTILINE)
+PSALM_TOTAL = re.compile(r"^(\d+) errors? found$", re.MULTILINE)
+
+
+def psalm_errors(run: ToolRun, fork: Fork | None = None) -> int:
+    """Count the errors Psalm lists, `--output-format=console`, at the level of the repo's own psalm.xml."""
+    text = TERMINAL_CODE.sub("", run.output)
+    found = [(path, int(line)) for path, line in PSALM_ISSUE.findall(text)]
+    total = PSALM_TOTAL.search(text)
+    if len(found) != (0 if total is None else int(total.group(1))):
+        fail("psalm", f"lists {len(found)} errors, which its own total contradicts")
+    counted("psalm", run, len(found), FOUND_TWO)
+    return len(found) if fork is None else owned_count(fork, found)
+
+
 PSALM_COVERAGE = re.compile(r"infer types for (\d+(?:\.\d+)?)% of the codebase")
 
 
 def psalm_type_coverage(run: ToolRun) -> float:
-    """Read Psalm's inferred-type coverage; it exits 2 when it also reports issues, which PHPStan owns here."""
+    """Read Psalm's inferred-type coverage; it exits 2 when it also reports errors, their own metric."""
     if run.status not in {0, 2}:
         fail("psalm", f"exited {run.status}: {run.output.strip()[-FAILURE_OUTPUT_CHARS:]}")
     match = PSALM_COVERAGE.search(run.output)
@@ -884,6 +900,7 @@ METRICS: tuple[Metric, ...] = (
     Metric(
         "php_dead_code", "phpstan", "fast", "decrease", php_dead_code, "unused PHP classes, methods, constants (PHP §3)"
     ),
+    Metric("psalm_errors", "psalm", "fast", "decrease", psalm_errors, "Psalm errors (PHP §4)"),
     Metric(
         "psalm_type_coverage",
         "psalm",

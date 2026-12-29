@@ -251,7 +251,7 @@ final class Orders
     private static function hold(\WC_Order $order): array
     {
         $cart = Stored::text($order->get_meta(self::CART));
-        $sessions = array_map(array_sum(...), self::seats($order));
+        $sessions = array_map(static fn(array $items): int => array_sum($items), self::seats($order));
         $full = [];
         foreach ($sessions as $session => $seats) {
             if (!self::try(static fn(): bool => Ledger::hold($cart, $session, $seats, Cart::patience(true), $order->get_id()) === null)) {
@@ -302,7 +302,7 @@ final class Orders
         }
     }
 
-    /** @return array<int, non-empty-array<int, int>> the seats of each line, without those refunded, by session and by the id of the line */
+    /** @return array<int, array<int, int>> the seats of each line, without those refunded, by session and by the id of the line */
     public static function seats(\WC_Order $order): array
     {
         $seats = [];

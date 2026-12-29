@@ -205,7 +205,7 @@ final class Cart
         return Stored::number(Stored::list($line)[self::SESSION] ?? 0);
     }
 
-    /** @return array<int, non-empty-array<string, int>> the seats of each line, by session and by the key of the line */
+    /** @return array<int, array<string, int>> the seats of each line, by session and by the key of the line */
     private static function lines(\WC_Cart $cart): array
     {
         $lines = [];

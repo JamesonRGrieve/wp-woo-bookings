@@ -101,7 +101,8 @@ final class Waiting
         // The same words for an address that is there already: nobody learns who waits.
         wc_add_notice(esc_html($wrong === '' ? __('You are on the waiting list. We send you an email when we have places for you.', 'wp-woo-bookings') : $wrong), $wrong === '' ? 'success' : 'error');
         Cart::remember();
-        wp_safe_redirect(wp_get_referer() ?: home_url('/')) && exit;
+        $from = wp_get_referer();
+        wp_safe_redirect($from === false || $from === '' ? home_url('/') : $from) && exit;
     }
 
     /** Who waits for a session, in their turn, and until when places are kept for them. */

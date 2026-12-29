@@ -33,7 +33,7 @@ final class Check
         $differences = [];
         foreach ($found as $id => $sessions) {
             $order = wc_get_order($id);
-            $ordered = $order instanceof \WC_Order && Orders::books($order) ? array_map(array_sum(...), Orders::seats($order)) : [];
+            $ordered = $order instanceof \WC_Order && Orders::books($order) ? array_map(static fn(array $items): int => array_sum($items), Orders::seats($order)) : [];
             foreach ($sessions as $session => $booked) {
                 if (($ordered[$session] ?? 0) !== $booked) {
                     $differences[] = ['order' => $id, 'session' => $session, 'ordered' => $ordered[$session] ?? 0, 'booked' => $booked];

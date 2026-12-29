@@ -158,8 +158,14 @@ final class TimetablePage
 
     private static function zone(string $name): ?\DateTimeZone
     {
+        if (preg_match('/^UTC([+-])(\d+)(?:\.(\d+))?$/D', $name, $part) === 1) {
+            $name = sprintf('%s%02d:%02d', $part[1], $part[2], 60.0 * (float) ('0.' . ($part[3] ?? '0')));
+        }
+        if ($name === '') {
+            return null;
+        }
         try {
-            return new \DateTimeZone(preg_match('/^UTC([+-])(\d+)(?:\.(\d+))?$/D', $name, $part) === 1 ? sprintf('%s%02d:%02d', $part[1], $part[2], 60 * (float) ('0.' . ($part[3] ?? '0'))) : $name);
+            return new \DateTimeZone($name);
         } catch (\Exception) {
             return null;
         }
@@ -319,9 +325,9 @@ final class TimetablePage
         if (preg_match('/^([+-])(\d\d):(\d\d)$/D', $name, $part) !== 1) {
             return $name;
         }
-        $hours = (int) $part[2] + (int) $part[3] / 60;
+        $hours = (float) $part[2] + (float) $part[3] / 60.0;
 
-        return $hours <= 0 ? 'UTC+0' : "UTC{$part[1]}{$hours}";
+        return $hours <= 0.0 ? 'UTC+0' : "UTC{$part[1]}{$hours}";
     }
 
     private static function planForm(): void

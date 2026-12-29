@@ -20,9 +20,9 @@ final class Split
     /** Whether the people of a line can go apart. After a refund nobody knows whose money it was. */
     public static function can(\WC_Order $order, \WC_Order_Item_Product $item): bool
     {
-        $refunded = abs($order->get_qty_refunded_for_item($item->get_id())) + abs((float) $order->get_total_refunded_for_item($item->get_id()));
+        $refunded = (float) abs($order->get_qty_refunded_for_item($item->get_id())) + abs((float) $order->get_total_refunded_for_item($item->get_id()));
 
-        return $item->get_quantity() > 1 && Ledger::line($item->get_id()) === $item->get_quantity() && (float) $refunded === 0.0;
+        return $item->get_quantity() > 1 && Ledger::line($item->get_id()) === $item->get_quantity() && $refunded === 0.0;
     }
 
     /**
@@ -120,7 +120,7 @@ final class Split
 
     private static function share(string $amount, int $seats, int $all): string
     {
-        return wc_format_decimal((float) $amount * $seats / $all, wc_get_price_decimals());
+        return wc_format_decimal((float) $amount * (float) $seats / (float) $all, wc_get_price_decimals());
     }
 
     /** What is left, so that no cent is lost. */

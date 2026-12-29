@@ -122,6 +122,32 @@ def test_phpstan_must_agree_with_itself() -> None:
     assert tool_error(lambda: r.phpstan_errors(run_json(general, 1)))
 
 
+PSALM_REPORT = """
+\x1b[0;31mERROR\x1b[0m: MixedAssignment - \x1b]8;;file:///app/lib/A.php#L3\x1b\\lib/\
+\x1b[1;31mA.php:3:9\x1b[0m\x1b]8;;\x1b\\ - Unknown
+ERROR: UnresolvableInclude - lib/A.php:9:1 - Cannot resolve the given expression
+
+\x1b[0;31m2 errors\x1b[0m found
+Psalm was able to infer types for 97.5% of the codebase
+"""
+
+
+def test_psalm_errors() -> None:
+    """Psalm's errors are counted through its colours and links, and in a fork only on the fork's own lines."""
+    report = run(PSALM_REPORT, 2)
+    assert (r.psalm_errors(report), r.psalm_errors(report, FORK)) == (2, 1)
+    assert r.psalm_type_coverage(report) == 97.5
+    assert r.psalm_errors(run("No errors found!")) == 0
+    assert r.psalm_errors(run("No files analyzed")) == 0
+
+
+def test_psalm_must_agree_with_itself() -> None:
+    """A total or a status that contradicts the errors listed is a failed run."""
+    assert tool_error(lambda: r.psalm_errors(run("3 errors found", 2)))
+    assert tool_error(lambda: r.psalm_errors(run(PSALM_REPORT)))
+    assert tool_error(lambda: r.psalm_errors(run("crash", 255)))
+
+
 def test_psalm_coverage() -> None:
     """Psalm's coverage line is read, and a tree with nothing to infer is complete."""
     assert r.psalm_type_coverage(run("Psalm was able to infer types for 98.1234% of the codebase", 2)) == 98.12
@@ -553,7 +579,7 @@ def test_check_in_fork_mode() -> None:
         save(measure, "psalm", "Psalm was able to infer types for 97.5% of the codebase")
         body = {"root": "/w/repo", "lines": {"lib/A.php": [3]}}
         (measure / r.FORK_LINES).write_text(json.dumps(body), encoding="utf-8")
-        known = {"phpstan_errors": 0, "php_dead_code": 0, "psalm_type_coverage": 97.5}
+        known = {"phpstan_errors": 0, "php_dead_code": 0, "psalm_errors": 0, "psalm_type_coverage": 97.5}
         baseline.write_text(json.dumps(known), encoding="utf-8")
         assert r.check("fast", measure, baseline, verdicts) == 0
         assert r.final(verdicts, baseline) == 0

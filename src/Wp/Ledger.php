@@ -364,7 +364,7 @@ final class Ledger
                 return Tables::together(static function () use ($id, $room, $change): mixed {
                     Tables::rows('SELECT id FROM %i WHERE id = %d FOR UPDATE', Tables::name('room'), $room);
                     $session = Timetable::session($id, true);
-                    if ($session?->room !== $room) {
+                    if ($session === null || $session->room !== $room) {
                         throw new \RuntimeException('The session was moved or removed.');
                     }
 

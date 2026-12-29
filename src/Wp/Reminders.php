@@ -126,11 +126,12 @@ final class Reminders
         $subject = sprintf(__('Reminder: %s', 'wp-woo-bookings'), self::title($session));
         $failed = [];
         $all = Tickets::address($order);
-        foreach ($people as $email => $name) {
+        foreach ($people as $address => $name) {
+            $email = "{$address}"; // PHP makes a key of digits alone a number
             // Whoever comes may not open the order, so they only get a ticket of their own.
-            $tickets = $all !== '' && (string) $email === strtolower($order->get_billing_email()) ? [$all] : Tickets::theirs($order, $session->id, (string) $email);
-            if (!self::letter($session, (string) $email, $name, $subject, __('This is what is coming up:', 'wp-woo-bookings'), $tickets)) {
-                $failed[] = (string) $email;
+            $tickets = $all !== '' && $email === strtolower($order->get_billing_email()) ? [$all] : Tickets::theirs($order, $session->id, $email);
+            if (!self::letter($session, $email, $name, $subject, __('This is what is coming up:', 'wp-woo-bookings'), $tickets)) {
+                $failed[] = $email;
             }
         }
         $order->add_order_note($failed === [] ? __('Reminder sent.', 'wp-woo-bookings') : self::failed($failed));

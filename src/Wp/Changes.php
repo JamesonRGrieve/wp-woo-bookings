@@ -247,7 +247,7 @@ final class Changes
             if ($price === null || $new === null || $free < $seats || ($new !== $price && Rules::get(Rules::PRICES) !== '1')) {
                 continue;
             }
-            $due = round(((float) $new - (float) $price) * $seats + $fee, wc_get_price_decimals());
+            $due = round(((float) $new - (float) $price) * (float) $seats + $fee, wc_get_price_decimals());
             if ($charge || $due === 0.0) {
                 $dates[$other->id] = [$other, $due, $free];
             }

@@ -51,7 +51,7 @@ final class Words
     {
         $day = self::date('date_format', $meeting->start, $zone);
         $last = self::date('date_format', $meeting->end, $zone);
-        $clock = $zone->getName() === wp_timezone()->getName() ? '' : ' ' . wp_date('T', $meeting->start, $zone);
+        $clock = $zone->getName() === wp_timezone()->getName() ? '' : ' ' . (string) wp_date('T', $meeting->start, $zone);
 
         return "{$day} " . self::date('time_format', $meeting->start, $zone) . ' – ' . ($last === $day ? '' : "{$last} ") . self::date('time_format', $meeting->end, $zone) . $clock;
     }
