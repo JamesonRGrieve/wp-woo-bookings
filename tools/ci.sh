@@ -13,10 +13,11 @@
 #
 # Fast tier: ratchet self-test → install (composer, uv; frozen) → hard gates (php -l, PHP-CS-Fixer zero diff, ruff
 # format zero diff, composer validate + audit; Prettier zero diff in a plugin with TypeScript) → each measuring tool into <result dir>/measure/<tool>.{out,rc} →
-# `ratchet.py check fast`. Slow tier, only once fast is green: PHPUnit (JUnit + Clover) and pytest (JUnit + coverage)
+# `ratchet.py check fast`. Slow tier, only once fast is green: PHPUnit (JUnit + Clover), the same tests on MariaDB
+# (a hard gate, where the tests start a WordPress; else they only see SQLite) and pytest (JUnit + coverage)
 # and Vitest (JUnit + coverage) → `ratchet.py check slow` → `ratchet.py final`. Exit 0 only when every gate passed and the baseline is current.
 # Compat (a second PHP version, CI_RUNTIME=local only): php -l and PHPUnit on the PHP on PATH, with the locked
-# dependencies. It judges no ratchet: the metrics are measured once, on the version in php.Containerfile.
+# dependencies, on MariaDB too. It judges no ratchet: the metrics are measured once, on the version in php.Containerfile.
 # A plugin with TypeScript has a package.json. WordPress serves a plugin as its repository stands, so assets/js/ is
 # committed, built from src/admin/, and the gate fails when a rebuild differs (stale_built_scripts).
 # Bootstrap (a new repo's first run, and any dependency bump; runner lane only): resolve the lockfiles and apply both
@@ -28,6 +29,7 @@ job="wp-ci-$$"
 store="/dev/shm/$job"
 # Rootless podman takes another store only from its own flags: CONTAINERS_STORAGE_CONF doesn't move it.
 podman() { command podman --root "$store/root" --runroot "$store/run" "$@"; }
+DB_IMAGE="docker.io/library/mariadb@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0" # 11.4
 
 # What the files on disk have that the commit under test doesn't. In the pre-commit hook (CI_COMMITTING=1) that commit is
 # the one being made: a file staged for it, and since unchanged, belongs to it.
@@ -59,17 +61,20 @@ main() {
 	step "ratchet self-test" python3 -I "$repo/tools/test_ratchet.py" || return 1
 
 	local -a php py node
+	trap cleanup EXIT
+	mkdir -m 700 "$store" || return 1
+	mkdir "$store/db" || return 1
+	chmod 777 "$store/db" || return 1 # MariaDB runs as a user of its own
 	case "$runtime" in
 	podman)
 		# Rootless podman gives each container a cgroup outside the job's scope, where the lane's memory cap does not
 		# reach. Without one of its own a container stays in the scope; a build step always has one, so it is capped.
 		local cap="${MEMORY_CAP:-8g}"
 		export CONTAINERS_CONF_OVERRIDE="$repo/tools/ci/containers.conf"
-		trap cleanup EXIT
-		mkdir -m 700 "$store" || return 1
 		step "php image" podman build -q --network host --memory "$cap" --memory-swap "$cap" -t "localhost/$job-php" -f "$repo/tools/ci/php.Containerfile" "$repo/tools/ci" || return 1
 		step "python image" podman build -q --network host --memory "$cap" --memory-swap "$cap" -t "localhost/$job-python" -f "$repo/tools/ci/python.Containerfile" "$repo/tools/ci" || return 1
-		php=(podman run --rm --cgroups=disabled --network host -v "$repo:/app:Z" -w /app -e COMPOSER_IPRESOLVE=4 "localhost/$job-php")
+		php=(podman run --rm --cgroups=disabled --network host -v "$repo:/app:Z" -v "$store/db:$store/db:z" -w /app -e COMPOSER_IPRESOLVE=4
+			-e TEST_DB_HOST -e TEST_DB_PASSWORD "localhost/$job-php")
 		py=(podman run --rm --cgroups=disabled --network host -v "$repo:/app:Z" -w /app -e UV_PROJECT_ENVIRONMENT=/app/.venv
 			-e UV_LINK_MODE=copy -e UV_PYTHON_DOWNLOADS=never "localhost/$job-python")
 		if [ -f "$repo/package.json" ]; then
@@ -171,6 +176,7 @@ main() {
 		"${php[@]}" php -d pcov.enabled=1 vendor/bin/phpunit --log-junit .ci/junit-php.xml --coverage-clover .ci/clover.xml
 		save_report "$measure" phpunit-junit "$repo/.ci/junit-php.xml"
 		save_report "$measure" phpunit-clover "$repo/.ci/clover.xml"
+		on_mariadb "$runtime" "$repo" "${php[@]}" || return 1
 	else
 		echo "ci: phpunit not run (no PHP source yet)"
 	fi
@@ -209,7 +215,43 @@ compat() {
 		return 0
 	fi
 	step "composer install" composer install --no-interaction --no-progress --no-scripts || return 1
-	step "phpunit" vendor/bin/phpunit
+	step "phpunit" vendor/bin/phpunit || return 1
+	on_mariadb local "$PWD" env
+}
+
+# The same tests once more, on a MariaDB of their own that has no network, only a socket. SQLite takes what MariaDB
+# refuses (text in a number's column, a value too long for its column), and its locks and transactions work differently.
+on_mariadb() {
+	local runtime="$1" repo="$2" engine=podman pid=
+	shift 2
+	grep -qs TEST_DB_HOST "$repo"/tests/*.php || return 0
+	local -a own=(--network none -v "$store/db:/run/mysqld:z")
+	if [ "$runtime" = podman ]; then own+=(--cgroups=disabled); else engine=docker; fi
+	TEST_DB_PASSWORD="$(head -c 24 /dev/urandom | base64 | tr -dc A-Za-z0-9)"
+	export TEST_DB_PASSWORD TEST_DB_HOST="localhost:$store/db/mysqld.sock"
+	MARIADB_PASSWORD="$TEST_DB_PASSWORD" step "start MariaDB" "$engine" run -d --name "$job-db" "${own[@]}" -e MARIADB_PASSWORD \
+		-e MARIADB_USER=wp -e MARIADB_DATABASE=wp -e MARIADB_RANDOM_ROOT_PASSWORD=1 "$DB_IMAGE" \
+		--skip-networking --innodb-flush-log-at-trx-commit=0 || return 1
+	# The image first runs a server to set itself up, on the same socket, so an answer alone doesn't mean it is ready.
+	local deadline=$((SECONDS + 300))
+	until [[ "$("$engine" logs "$job-db" 2>&1)" == *"init process done"* ]] &&
+		MYSQL_PWD="$TEST_DB_PASSWORD" "$engine" exec -e MYSQL_PWD "$job-db" mariadb -uwp -e "SELECT 1" wp >/dev/null 2>&1; do
+		[ "$SECONDS" -lt "$deadline" ] || { "$engine" logs --tail 40 "$job-db"; echo "ci: FAIL MariaDB did not start" >&2; return 1; }
+		sleep 1
+	done
+	if [ "$runtime" = podman ]; then
+		# Outside the job's scope the lane's memory cap would not reach it.
+		pid="$(podman inspect -f '{{.State.Pid}}' "$job-db")" || return 1
+		[ "$(cat "/proc/$pid/cgroup")" = "$(cat /proc/self/cgroup)" ] || { echo "ci: FAIL MariaDB runs outside the job's scope: $(cat "/proc/$pid/cgroup")" >&2; return 1; }
+		echo "ci: MariaDB (process $pid) runs in the job's scope"
+	fi
+	step "phpunit on MariaDB" "$@" php vendor/bin/phpunit || return 1
+	# Tests that never heard of it would have run on SQLite again, and passed.
+	MYSQL_PWD="$TEST_DB_PASSWORD" step "MariaDB has the tests' tables" "$engine" exec -e MYSQL_PWD "$job-db" mariadb -uwp -e "SELECT COUNT(*) AS options FROM wp_options" wp || return 1
+	unset TEST_DB_PASSWORD TEST_DB_HOST
+	"$engine" rm -f -v "$job-db" >/dev/null || return 1
+	[ -z "$pid" ] || [ ! -e "/proc/$pid" ] || { echo "ci: FAIL MariaDB still runs" >&2; return 1; }
+	echo "ci: MariaDB is gone"
 }
 
 # Save a tool's output and exit status for ratchet.py to parse; the tool's own exit status is judged there.
@@ -226,7 +268,12 @@ show_findings() {
 	local dir="$1" name
 	shift
 	for name in "$@"; do
-		[ "$(cat "$dir/$name.rc")" = 0 ] && continue
+		# Psalm exits 0 over untyped code too: its per-file report names what keeps its coverage under 100 %.
+		if [ "$(cat "$dir/$name.rc")" = 0 ]; then
+			if [ "$name" != psalm ] || grep -q 'infer types for 100% ' "$dir/$name.out"; then
+				continue
+			fi
+		fi
 		echo "ci: $name reported:"
 		head -c 60000 "$dir/$name.out"
 		head -c 4000 "$dir/$name.err"
@@ -266,6 +313,12 @@ save_report() {
 }
 
 cleanup() {
+	if [ "${CI_RUNTIME:-podman}" = local ]; then
+		docker rm -f -v "$job-db" >/dev/null 2>&1
+		rm -rf "$store"
+		return
+	fi
+	[ ! -d "$store/root" ] || podman rm -f -v "$job-db" >/dev/null 2>&1
 	# The files belong to other users of podman's namespace. The plain call has not mounted this store.
 	command podman unshare rm -rf "$store"
 }

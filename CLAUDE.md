@@ -7,7 +7,7 @@ AGPL-3.0-or-later WordPress plugin that sells seats in sessions through WooComme
 - `src/` outside `Wp/` — logic without WordPress. `src/Wp/` — asks WordPress and WooCommerce.
 - `Session` is what somebody books, `Meeting` when it uses its room, `Seats` how many are left and why.
 - `src/Wp/Tables` has the tables, `Timetable` the rooms and sessions, `Ledger` who has seats.
-- `tests/bootstrap.php` starts a real WordPress with a real WooCommerce on a temporary SQLite database.
+- `tests/bootstrap.php` starts a real WordPress with a real WooCommerce on a temporary SQLite database. The gate runs the tests a second time on MariaDB (`TEST_DB_HOST`).
 - `tools/ci.sh` — the gate, on a build runner lane or GitHub Actions, never on the desktop. `tools/ratchet.py` and
   `tools/test_ratchet.py` are shared, byte-identical; change them in opnsense-alloy first.
 

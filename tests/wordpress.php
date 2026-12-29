@@ -13,9 +13,11 @@ global $wpdb, $wp_rewrite, $wp, $wp_query, $wp_the_query, $wp_locale, $table_pre
 define('ABSPATH', dirname(__DIR__) . '/vendor/wordpress/core/');
 define('DB_PATH', $content . '/wp.sqlite'); // not in memory: two processes use it
 const DB_NAME = 'wp';
-const DB_USER = '';
-const DB_PASSWORD = '';
-const DB_HOST = '';
+const DB_USER = 'wp';
+const DB_CHARSET = 'utf8mb4';
+const DB_COLLATE = '';
+define('DB_PASSWORD', (string) getenv('TEST_DB_PASSWORD'));
+define('DB_HOST', (string) getenv('TEST_DB_HOST'));
 const DISABLE_WP_CRON = true;
 const WP_HTTP_BLOCK_EXTERNAL = true;
 define('WP_CONTENT_DIR', $content);
