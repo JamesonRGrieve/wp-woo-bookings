@@ -70,7 +70,8 @@ serve() {
 }
 
 prepare() {
-	contained --rm -v "$repo:/app:ro" -v "$store/vendor:/app/vendor" -w /app -e COMPOSER_IPRESOLVE=4 docker.io/library/composer:2 \
+	# Composer 2
+	contained --rm -v "$repo:/app:ro" -v "$store/vendor:/app/vendor" -w /app -e COMPOSER_IPRESOLVE=4 docker.io/library/composer@sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e \
 		composer install --no-dev --no-interaction --no-progress --no-scripts || return 1
 	podman volume create "$job" >/dev/null || return 1
 	contained -d --name "$job-db" -e MARIADB_DATABASE=wp -e MARIADB_USER=wp -e MARIADB_PASSWORD="$DB_PASSWORD" \
